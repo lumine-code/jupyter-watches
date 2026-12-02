@@ -35,6 +35,16 @@ class Watches {
   // Watches belong to a kernel, so the subscription moves with the session's.
   watchCurrentKernel() {
     this.watchesSubscription?.dispose();
+    const kernel = this.session.kernel;
+    if (
+      this.previousKernel &&
+      !kernel &&
+      this.session.provider &&
+      !lumine.config.get("jupyter-watches.keepOpen")
+    ) {
+      lumine.workspace.hide(WATCHES_URI);
+    }
+    this.previousKernel = kernel;
     const watchesStore = this.watchesStore;
     this.watchesSubscription = watchesStore
       ? watchesStore.onDidUpdate(() => etch.update(this))
@@ -50,17 +60,16 @@ class Watches {
     const watchesStore = this.watchesStore;
 
     if (!watchesStore) {
-      // Unless asked to stay, the view closes itself rather than sitting there
-      // empty; the hide is deferred so it does not run inside a render.
-      if (!lumine.config.get("jupyter-watches.keepOpen")) {
-        etch.getScheduler().updateDocument(() => lumine.workspace.hide(WATCHES_URI));
-      }
       return (
         <div
           className="sidebar watch-sidebar panel-empty-state"
           attributes={{ "data-scrollbar": "auto" }}
         >
-          {renderEmptyMessage([<li>No kernel running</li>])}
+          {renderEmptyMessage([
+            <li>
+              {this.session.provider === null ? "Kernel service unavailable" : "No kernel running"}
+            </li>,
+          ])}
         </div>
       );
     }

@@ -64,7 +64,16 @@ describe("jupyter-watches command context ownership", () => {
     editor.setText("chosen");
     editor.selectAll();
     await settle();
+    jasmine.attachToDOM(lumine.workspace.getElement());
+    editor.element.focus();
+    const focused = document.activeElement;
+    expect(editor.element.contains(focused)).toBeTrue();
     lumine.commands.dispatch(editor.element, "jupyter-watches:add");
+    const pane = main.deserializeWatchesPane();
+    const dock = lumine.workspace.getRightDock();
+    expect(dock.isContentVisible()).toBeTrue();
+    expect(dock.getActivePaneItem()).toBe(pane);
+    expect(document.activeElement).toBe(focused);
     await settle();
     expect(lookup).toHaveBeenCalledWith(editor);
     expect(main.getSession().kernel).toBe(target);

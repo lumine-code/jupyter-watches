@@ -28,7 +28,8 @@ describe("watches service replacement", () => {
     expect(pane.destroyed).not.toBe(true);
     expect(main.getSession().provider).toBe(next);
     replacement.dispose();
-    expect(pane.destroyed).toBe(true);
+    expect(pane.destroyed).not.toBe(true);
+    expect(main.getSession().provider).toBeNull();
   });
 
   it("keeps the newer output service when the old one detaches", () => {

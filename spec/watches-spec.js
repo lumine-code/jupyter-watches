@@ -374,6 +374,7 @@ describe("watches panel", () => {
     return component;
   }
   it("says so when no kernel is running", async () => {
+    session.setProvider(fakeProvider(null));
     render();
     await settle();
     expect(component.element.textContent).toContain("No kernel running");

@@ -128,7 +128,7 @@ describe("restoring the Watches pane", () => {
     kernelConnection.dispose();
     expect(provider.disposedSubscriptions).toBe(2);
   });
-  it("removes a restored tab when the late kernel provider goes away", async () => {
+  it("keeps the restored tab when the late kernel provider goes away", async () => {
     main.initialize();
     const restored = main.deserializeWatchesPane();
     main.activate();
@@ -142,8 +142,8 @@ describe("restoring the Watches pane", () => {
     const outputConnection = main.consumeJupyterOutput(fakeOutputService());
     kernelConnection.dispose();
     expect(provider.disposedSubscriptions).toBe(2);
-    expect(restored.destroyed).toBe(true);
-    expect(lumine.workspace.getPaneItems()).not.toContain(restored);
+    expect(restored.destroyed).not.toBe(true);
+    expect(lumine.workspace.getPaneItems()).toContain(restored);
     outputConnection.dispose();
   });
   it("creates a new singleton after the restored pane is closed", () => {
