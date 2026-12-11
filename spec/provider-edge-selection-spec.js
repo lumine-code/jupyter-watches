@@ -1,4 +1,4 @@
-const { Disposable } = require("lumine");
+const { CompositeDisposable, Disposable } = require("lumine");
 const { recordRequest, createOutputAccumulator } = require("./request-fixture");
 describe("jupyter-watches surviving service connections", () => {
   let editor, pane, leases, kernel;
@@ -138,6 +138,45 @@ describe("jupyter-watches surviving service connections", () => {
     const latest = provide("jupyter.context", service);
     latest.dispose();
     await run();
+  });
+  it("uses the live editor context for a watch added during provider cleanup", async () => {
+    provide("jupyter.kernel", provider());
+    const alternate = lumine.workspace.buildTextEditor();
+    alternate.setText("retired");
+    alternate.selectAll();
+    const previous = jasmine.createSpy("live context").and.returnValue(editor);
+    const retiring = jasmine.createSpy("retiring context").and.returnValue(alternate);
+    provide("jupyter.context", { getFocusedEditor: previous });
+    const hub = lumine.packages.serviceHub;
+    const publications = { registrations: new CompositeDisposable() };
+    let command;
+    leases.push(
+      hub.consume(
+        "spec.before-watches-context",
+        "1.0.0",
+        () =>
+          new Disposable(() => {
+            command = lumine.commands.dispatch(editor.element, "jupyter-watches:add");
+          }),
+      ),
+      publications.registrations,
+    );
+    hub.provideForActivation("spec.before-watches-context", { "1.0.0": {} }, publications);
+    hub.provideForActivation(
+      "jupyter.context",
+      { "1.0.0": { getFocusedEditor: retiring } },
+      publications,
+    );
+    try {
+      publications.registrations.dispose();
+      await command;
+
+      expect(previous).toHaveBeenCalledTimes(1);
+      expect(retiring).not.toHaveBeenCalled();
+      expect(kernel.requests.map(({ specification }) => specification.code)).toEqual(["value"]);
+    } finally {
+      alternate.destroy();
+    }
   });
   it("keeps ordinary latest live providers and their actual command results", async () => {
     const first = provide("jupyter.kernel", provider(makeKernel("previous")));
