@@ -289,10 +289,10 @@ describe("watches store", () => {
   });
 });
 describe("watches session", () => {
-  let session;
+  let session, outputConnection;
   beforeEach(() => {
     session = new WatchesSession();
-    session.setOutputService(fakeOutputService());
+    outputConnection = session.consumeOutputService(fakeOutputService());
   });
   afterEach(() => {
     session.destroy();
@@ -307,7 +307,7 @@ describe("watches session", () => {
     expect(session.storeFor(second)).not.toBe(store);
   });
   it("keeps watch models available without a renderer", async () => {
-    session.setOutputService(null);
+    outputConnection.dispose();
     session.setProvider(fakeProvider(fakeKernel()));
     expect(session.storeFor()).not.toBeNull();
   });
@@ -345,8 +345,8 @@ describe("watches session", () => {
       name: "stdout",
       text: "retained",
     });
-    session.setOutputService(null);
-    session.setOutputService(fakeOutputService());
+    outputConnection.dispose();
+    session.consumeOutputService(fakeOutputService());
     expect(session.storeFor()).toBe(original);
     expect(watch.getCode()).toBe("value");
     expect(watch.outputStore.outputs[0].text).toBe("retained");
@@ -359,7 +359,7 @@ describe("watches panel", () => {
   let session;
   beforeEach(() => {
     session = new WatchesSession();
-    session.setOutputService(fakeOutputService());
+    session.consumeOutputService(fakeOutputService());
   });
   afterEach(() => {
     component?.destroy();

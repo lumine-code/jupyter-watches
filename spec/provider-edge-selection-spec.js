@@ -193,12 +193,19 @@ describe("jupyter-watches surviving service connections", () => {
     provide("jupyter.kernel", provider());
     provide("jupyter.context", context());
     const service = output("shared:");
-    provide("jupyter.output", service);
+    const first = provide("jupyter.output", service);
     const latest = provide("jupyter.output", service);
     await run();
+    const changed = jasmine.createSpy("changed output renderer");
+    leases.push(pane.session.onDidChangeOutput(changed));
     latest.dispose();
     await flush();
     expect(pane.element.textContent).toContain("shared:docs");
+    expect(changed).not.toHaveBeenCalled();
+    first.dispose();
+    await flush();
+    expect(pane.element.querySelector(".multiline-container").textContent).toBe("docs");
+    expect(changed).toHaveBeenCalledTimes(1);
   });
   it("restores the surviving renderer for the actual displayed result", async () => {
     provide("jupyter.kernel", provider());
@@ -211,6 +218,52 @@ describe("jupyter-watches surviving service connections", () => {
     await flush();
     expect(pane.element.textContent).toContain("first:docs");
   });
+  for (const hasSurvivor of [true, false]) {
+    const fallback = hasSurvivor ? "a surviving renderer" : "plain text";
+    const expected = hasSurvivor ? "live:docs" : "docs";
+    it(`renders ${fallback} in a mounted watch during earlier activation cleanup`, async () => {
+      provide("jupyter.kernel", provider());
+      provide("jupyter.context", context());
+      if (hasSurvivor) provide("jupyter.output", output("live:"));
+      const retiring = output("retiring:");
+      const renderRetired = spyOn(retiring, "renderDisplay").and.callThrough();
+      const etch = require("@lumine-code/etch");
+      const renderWatch = spyOn(require("../lib/watch").prototype, "render").and.callThrough();
+      const hub = lumine.packages.serviceHub;
+      const publications = { registrations: new CompositeDisposable() };
+      let watch, textDuringCleanup;
+      leases.push(
+        hub.consume(
+          "spec.before-watches-output",
+          "1.0.0",
+          () =>
+            new Disposable(() => {
+              if (!watch) return;
+              etch.updateSync(watch);
+              textDuringCleanup = watch.element.querySelector(".multiline-container").textContent;
+            }),
+        ),
+        publications.registrations,
+      );
+      hub.provideForActivation("spec.before-watches-output", { "1.0.0": {} }, publications);
+      hub.provideForActivation("jupyter.output", { "1.0.0": retiring }, publications);
+      await run();
+      expect(pane.element.textContent).toContain("retiring:docs");
+      watch = renderWatch.calls.mostRecent().object;
+      const input = watch.editor;
+      const record = watch.store.outputStore.history[0];
+      renderRetired.calls.reset();
+
+      publications.registrations.dispose();
+
+      expect(textDuringCleanup).toBe(expected);
+      expect(renderRetired).not.toHaveBeenCalled();
+      await flush();
+      expect(pane.element.querySelector(".multiline-container").textContent).toBe(expected);
+      expect(watch.editor).toBe(input);
+      expect(watch.store.outputStore.history[0]).toBe(record);
+    });
+  }
   it("retains the real command editor's context after its newest shared connection retires", async () => {
     provide("jupyter.kernel", provider());
     const service = context();

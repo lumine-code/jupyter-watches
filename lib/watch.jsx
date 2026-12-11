@@ -6,9 +6,9 @@ const { autocompleteConsumer } = require("./autocomplete");
 
 /** One watch: its expression editor, its controls, and its value history. */
 class Watch {
-  constructor({ store, outputService, onRemove, registerEditor }) {
+  constructor({ store, getOutputService, onRemove, registerEditor }) {
     this.store = store;
-    this.outputService = outputService;
+    this.getOutputService = getOutputService;
     this.onRemove = onRemove;
     etch.initialize(this);
 
@@ -89,6 +89,7 @@ class Watch {
   render() {
     const history = this.store.outputStore;
     const outputs = history.history[history.index] || [];
+    const outputService = this.getOutputService?.();
 
     return (
       <div className="watch-view">
@@ -168,8 +169,8 @@ class Watch {
             }}
           >
             {outputs.map((output) =>
-              this.outputService ? (
-                this.outputService.renderDisplay(this.outputService.normalizeOutput(output), {
+              outputService ? (
+                outputService.renderDisplay(outputService.normalizeOutput(output), {
                   kernel: this.store.kernel,
                   kernelGeneration: history.selectedKernelGeneration,
                 })
@@ -191,8 +192,8 @@ class Watch {
     );
   }
 
-  update({ outputService, onRemove }) {
-    this.outputService = outputService;
+  update({ getOutputService, onRemove }) {
+    this.getOutputService = getOutputService;
     this.onRemove = onRemove;
     return etch.update(this);
   }

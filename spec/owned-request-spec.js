@@ -29,7 +29,7 @@ describe("owned watch models", () => {
         .createSpy("renderDisplay")
         .and.callFake((output) => etch.dom("pre", {}, output.data["text/plain"])),
     };
-    const component = new Watch({ store: watch, outputService });
+    const component = new Watch({ store: watch, getOutputService: () => outputService });
     const oldOutput = {
       output_type: "display_data",
       data: { "text/plain": "old plot" },
@@ -89,7 +89,7 @@ describe("owned watch models", () => {
     const storedOutput = { output_type: "stream", name: "stdout", text: "stored" };
     const newOutput = { output_type: "stream", name: "stdout", text: "new" };
     watch.outputStore.appendOutput(storedOutput);
-    const component = new Watch({ store: watch, outputService: original });
+    const component = new Watch({ store: watch, getOutputService: () => original });
     try {
       expect(original.renderDisplay.calls.mostRecent().args[1]).toEqual({
         kernel: source,
@@ -98,7 +98,7 @@ describe("owned watch models", () => {
       source.advanceGeneration();
       watch.outputStore.setAccumulatorFactory(createOutputAccumulator);
       const replacement = renderer();
-      await component.update({ outputService: replacement });
+      await component.update({ getOutputService: () => replacement });
       expect(replacement.renderDisplay.calls.mostRecent().args[1]).toEqual({
         kernel: source,
         kernelGeneration: null,
@@ -171,7 +171,7 @@ describe("owned watch models", () => {
     const factory = () =>
       jasmine.createSpy("pure accumulator factory").and.callFake(createOutputAccumulator);
     const first = { createOutputAccumulator: factory() };
-    session.setOutputService(first);
+    let outputConnection = session.consumeOutputService(first);
     const watch = session.storeFor().createWatch();
     watch.setCode("value");
     watch.toggleWatching();
@@ -182,9 +182,9 @@ describe("owned watch models", () => {
     expect(watch.outputStore.outputs.length).toBe(1);
     expect(watch.outputStore.outputs[0].text.length).toBe(5000);
     request.receive({ output_type: "stream", name: "stdout", text: "\r" });
-    session.setOutputService(null);
+    outputConnection.dispose();
     const replacement = { createOutputAccumulator: factory() };
-    session.setOutputService(replacement);
+    outputConnection = session.consumeOutputService(replacement);
     request.receive({ output_type: "stream", name: "stdout", text: "Y" });
     expect(watch.outputStore.outputs[0].text).toBe("Y" + "x".repeat(4999));
     expect(first.createOutputAccumulator).toHaveBeenCalledTimes(1);
@@ -196,8 +196,8 @@ describe("owned watch models", () => {
       metadata: {},
     });
     request.receive({ output_type: "clear_output", wait: true });
-    session.setOutputService(null);
-    session.setOutputService({ createOutputAccumulator: factory() });
+    outputConnection.dispose();
+    outputConnection = session.consumeOutputService({ createOutputAccumulator: factory() });
     request.receive({
       output_type: "update_display_data",
       transient: { display_id: "value" },
@@ -211,7 +211,7 @@ describe("owned watch models", () => {
     expect(watch.outputStore.outputs[0].text).toBe("after");
     request.finish();
     await settle();
-    session.setOutputService(null);
+    outputConnection.dispose();
     watch.run();
     source.requests[1].receive({ output_type: "stream", name: "stdout", text: "new run" });
     expect(watch.outputStore.history[0][0].text).toBe("after");
@@ -225,8 +225,8 @@ describe("owned watch models", () => {
     const watch = session.storeFor().createWatch();
     watch.outputStore.appendOutput({ output_type: "stream", name: "stdout", text: "ab" });
     watch.outputStore.appendOutput({ output_type: "stream", name: "stdout", text: "cd\r" });
-    session.setOutputService({ createOutputAccumulator });
-    session.setOutputService(null);
+    const outputConnection = session.consumeOutputService({ createOutputAccumulator });
+    outputConnection.dispose();
     watch.outputStore.appendOutput({ output_type: "stream", name: "stdout", text: "X" });
     expect(watch.outputStore.outputs.length).toBe(1);
     expect(watch.outputStore.outputs[0].text).toBe("Xbcd");

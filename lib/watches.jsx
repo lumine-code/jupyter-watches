@@ -23,6 +23,7 @@ class Watches {
 
     this.disposables = new CompositeDisposable(
       this.session.onDidChangeCurrentKernel(() => this.watchCurrentKernel()),
+      this.session.onDidChangeOutput(() => etch.update(this)),
     );
 
     this.watchCurrentKernel();
@@ -56,6 +57,8 @@ class Watches {
     this.watchesStore?.removeWatchByRef(watch);
   };
 
+  getOutputService = () => this.session.outputService;
+
   render() {
     const watchesStore = this.watchesStore;
 
@@ -88,7 +91,7 @@ class Watches {
           <Watch
             key={watch.id}
             store={watch}
-            outputService={this.session.outputService}
+            getOutputService={this.getOutputService}
             registerEditor={(editor) => watchesStore.registerEditor(watch, editor)}
             onRemove={this.handleRemoveWatch}
           />

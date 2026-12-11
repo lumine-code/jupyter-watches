@@ -39,13 +39,14 @@ describe("cached watch MCP tools", () => {
   let kernels;
   let tools;
   let maxBytes;
+  let outputConnection;
   beforeEach(() => {
     const WatchesSession = require("../lib/watches-session");
     const { createTools, MAX_RESPONSE_BYTES } = require("../lib/mcp-tools");
     session = new WatchesSession();
     kernels = [kernel("first"), kernel("second")];
     session.setProvider(provider(kernels));
-    session.setOutputService(outputService());
+    outputConnection = session.consumeOutputService(outputService());
     tools = Object.fromEntries(createTools(() => session).map((tool) => [tool.name, tool]));
     maxBytes = MAX_RESPONSE_BYTES;
   });
@@ -254,14 +255,14 @@ describe("cached watch MCP tools", () => {
         watchId: watch.id,
       }).status,
     ).toBe("not-found");
-    session.setOutputService(null);
+    outputConnection.dispose();
     await settle();
     expect(
       tools.ListJupyterWatches.execute({
         kernelId: "second",
       }).status,
     ).toBe("available");
-    session.setOutputService(outputService());
+    session.consumeOutputService(outputService());
     await settle();
     expect(
       tools.ListJupyterWatches.execute({
