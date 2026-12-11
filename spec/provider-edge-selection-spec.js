@@ -1,4 +1,4 @@
-const { CompositeDisposable, Disposable } = require("lumine");
+const { CompositeDisposable, Disposable, Emitter } = require("lumine");
 const { recordRequest, createOutputAccumulator } = require("./request-fixture");
 describe("jupyter-watches surviving service connections", () => {
   let editor, pane, leases, kernel;
@@ -95,9 +95,21 @@ describe("jupyter-watches surviving service connections", () => {
     const latest = provide("jupyter.kernel", service);
     provide("jupyter.context", context());
     await run();
+    const session = lumine.packages.getActivePackage("jupyter-watches").mainModule.getSession();
+    const store = session.storeFor(kernel);
+    const [watch] = store.watches;
+    watch.run();
+    const pending = kernel.requests.at(-1);
     latest.dispose();
     await flush();
-    await run();
+    expect(session.storeFor(kernel)).toBe(store);
+    expect(store.watches).toEqual([watch]);
+    expect(pending.disposed).not.toBeTrue();
+
+    pending.receive({ output_type: "stream", name: "stdout", text: "retained result" });
+    pending.finish();
+    await flush();
+    expect(pane.element.textContent).toContain("retained result");
   });
   it("restores the surviving kernel provider after its replacement retires", async () => {
     provide("jupyter.kernel", provider());
@@ -108,6 +120,74 @@ describe("jupyter-watches surviving service connections", () => {
     latest.dispose();
     await flush();
     await run();
+  });
+  it("uses the surviving kernel for watches added during the newer provider's cleanup", async () => {
+    const main = lumine.packages.getActivePackage("jupyter-watches").mainModule;
+    const cache = main.provideMcpTools().find(({ name }) => name === "ListJupyterWatches");
+    const runningKernels = jasmine.createSpy("live kernel enumeration").and.returnValue([kernel]);
+    provide("jupyter.kernel", { ...provider(), getRunningKernels: runningKernels });
+    const other = makeKernel("retiring");
+    const lookup = jasmine.createSpy("retiring kernel lookup").and.returnValue(other);
+    const state = jasmine.createSpy("retiring kernel state").and.returnValue({
+      language: other.language,
+    });
+    const hub = lumine.packages.serviceHub;
+    const publications = { registrations: new CompositeDisposable() };
+    let command, cached;
+    leases.push(
+      hub.consume(
+        "spec.before-watches-kernel",
+        "1.0.0",
+        () =>
+          new Disposable(() => {
+            cached = cache.execute({ kernelId: kernel.id });
+            command = lumine.commands.dispatch(editor.element, "jupyter-watches:add");
+          }),
+      ),
+      publications.registrations,
+    );
+    hub.provideForActivation("spec.before-watches-kernel", { "1.0.0": {} }, publications);
+    hub.provideForActivation(
+      "jupyter.kernel",
+      { "1.0.0": { ...provider(other), getKernelForEditor: lookup, peekKernelState: state } },
+      publications,
+    );
+
+    publications.registrations.dispose();
+    await command;
+
+    expect(cached.status).toBe("cache-unavailable");
+    expect(runningKernels).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(state).not.toHaveBeenCalled();
+    expect(other.requests.length).toBe(0);
+    expect(kernel.requests.map(({ specification }) => specification.code)).toEqual(["value"]);
+  });
+  it("ignores an obsolete kernel callback when the same provider is rebound inside its emission", () => {
+    const events = new Emitter();
+    const rebound = makeKernel("rebound");
+    let active = kernel;
+    const service = {
+      ...provider(),
+      getActiveKernel: () => active,
+      onDidChangeKernel: (callback) => events.on("active kernel", callback),
+    };
+    leases.push(
+      events,
+      events.on("active kernel", () => {
+        const replacement = provide("jupyter.kernel", provider(makeKernel("replacement")));
+        active = rebound;
+        replacement.dispose();
+      }),
+    );
+    provide("jupyter.kernel", service);
+    const session = lumine.packages.getActivePackage("jupyter-watches").mainModule.getSession();
+    expect(session.kernel.id).toBe(kernel.id);
+
+    events.emit("active kernel", makeKernel("obsolete"));
+
+    expect(session.provider === service).toBeTrue();
+    expect(session.kernel.id).toBe("rebound");
   });
   it("retains the shared renderer for the actual displayed result", async () => {
     provide("jupyter.kernel", provider());
