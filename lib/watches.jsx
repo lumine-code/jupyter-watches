@@ -66,7 +66,7 @@ class Watches {
       return (
         <div
           className="sidebar watch-sidebar panel-empty-state"
-          attributes={{ "data-scrollbar": "auto" }}
+          attributes={{ "data-scrollbar": "auto", "data-scroll-wheel": "" }}
         >
           {renderEmptyMessage([
             <li>
@@ -80,7 +80,7 @@ class Watches {
     return (
       <div
         className={`sidebar watch-sidebar${watchesStore.watches.length ? "" : " watch-sidebar-empty"}`}
-        attributes={{ "data-scrollbar": "auto" }}
+        attributes={{ "data-scrollbar": "auto", "data-scroll-wheel": "" }}
       >
         {watchesStore.watches.length === 0 ? (
           <div className="panel-empty-state">
