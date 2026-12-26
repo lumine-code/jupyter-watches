@@ -1,5 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const { Disposable } = require("lumine");
-const { recordRequest, generationKernel, settle } = require("./request-fixture");
+const { recordRequest, generationKernel, settle } = require("../helpers/request-fixture");
 function kernel() {
   return generationKernel({
     language: "python",
@@ -14,7 +17,7 @@ describe("jupyter-watches command context ownership", () => {
   let main;
   let editor;
   beforeEach(() => {
-    main = require("../lib/main");
+    main = require("../../lib/main");
     main.initialize();
     main.activate();
     editor = lumine.workspace.buildTextEditor();
@@ -25,30 +28,31 @@ describe("jupyter-watches command context ownership", () => {
     editor.destroy();
   });
   it("offers expression actions only inside a non-mini editor", () => {
-    expect(lumine.commands.canDispatch(lumine.workspace.getElement(), "jupyter-watches:add")).toBe(
+    assert.equal(
+      lumine.commands.canDispatch(lumine.workspace.getElement(), "jupyter-watches:add"),
       false,
     );
-    expect(lumine.commands.canDispatch(editor.element, "jupyter-watches:add")).toBe(false);
+    assert.equal(lumine.commands.canDispatch(editor.element, "jupyter-watches:add"), false);
     const edge = main.consumeJupyterKernel({
       getActiveKernel: () => null,
       peekKernelState: () => ({ language: "python" }),
       onDidChangeKernel: () => new Disposable(),
       onDidRemoveKernel: () => new Disposable(),
     });
-    expect(lumine.commands.canDispatch(editor.element, "jupyter-watches:add")).toBe(true);
+    assert.equal(lumine.commands.canDispatch(editor.element, "jupyter-watches:add"), true);
     edge.dispose();
     const mini = lumine.workspace.buildTextEditor({ mini: true });
     try {
       lumine.workspace.getElement().appendChild(mini.element);
-      expect(lumine.commands.canDispatch(mini.element, "jupyter-watches:add")).toBe(false);
+      assert.equal(lumine.commands.canDispatch(mini.element, "jupyter-watches:add"), false);
     } finally {
       mini.destroy();
     }
   });
-  it("runs against the dispatch editor's kernel instead of the active document's kernel", async () => {
+  it("runs against the dispatch editor's kernel instead of the active document's kernel", async (t) => {
     const active = kernel();
     const target = kernel();
-    const lookup = jasmine.createSpy("lookup editor kernel").and.returnValue(target);
+    const lookup = t.mock.fn(() => target);
     main.consumeJupyterKernel({
       getActiveKernel: () => active,
       getKernelForEditor: lookup,
@@ -64,25 +68,25 @@ describe("jupyter-watches command context ownership", () => {
     editor.setText("chosen");
     editor.selectAll();
     await settle();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     editor.element.focus();
     const focused = document.activeElement;
-    expect(editor.element.contains(focused)).toBeTrue();
+    assert.equal(editor.element.contains(focused), true);
     lumine.commands.dispatch(editor.element, "jupyter-watches:add");
     const pane = main.deserializeWatchesPane();
     const dock = lumine.workspace.getRightDock();
-    expect(dock.isContentVisible()).toBeTrue();
-    expect(dock.getActivePaneItem()).toBe(pane);
-    expect(document.activeElement).toBe(focused);
+    assert.equal(dock.isContentVisible(), true);
+    assert.equal(dock.getActivePaneItem(), pane);
+    assert.equal(document.activeElement, focused);
     await settle();
-    expect(lookup).toHaveBeenCalledWith(editor);
-    expect(main.getSession().kernel).toBe(target);
-    expect(main.getSession().storeFor().watches[0].getCode()).toBe("chosen");
-    expect(active.requests.length).toBe(0);
+    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    assert.equal(main.getSession().kernel, target);
+    assert.equal(main.getSession().storeFor().watches[0].getCode(), "chosen");
+    assert.ok(active.requests.length === 0);
   });
-  it("keeps the new context when an older edge for the same service object detaches", async () => {
+  it("keeps the new context when an older edge for the same service object detaches", async (t) => {
     const target = kernel();
-    const lookup = jasmine.createSpy("lookup editor kernel").and.returnValue(target);
+    const lookup = t.mock.fn(() => target);
     main.consumeJupyterKernel({
       getActiveKernel: () => null,
       getKernelForEditor: lookup,
@@ -99,8 +103,8 @@ describe("jupyter-watches command context ownership", () => {
     old.dispose();
     lumine.commands.dispatch(editor.element, "jupyter-watches:add");
     await settle();
-    expect(lookup).toHaveBeenCalledWith(editor);
-    expect(target.requests.length).toBeGreaterThan(0);
+    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    assert.ok(target.requests.length > 0);
     current.dispose();
   });
 });

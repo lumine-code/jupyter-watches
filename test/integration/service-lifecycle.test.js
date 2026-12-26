@@ -1,10 +1,12 @@
-const { createOutputAccumulator } = require("./request-fixture");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { createOutputAccumulator } = require("../helpers/request-fixture");
 const { Disposable } = require("lumine");
 
 describe("watches service replacement", () => {
   let main;
   beforeEach(() => {
-    main = require("../lib/main");
+    main = require("../../lib/main");
     main.initialize();
     main.activate();
   });
@@ -25,11 +27,11 @@ describe("watches service replacement", () => {
     const replacement = main.consumeJupyterKernel(next);
     await Promise.resolve();
     original.dispose();
-    expect(pane.destroyed).not.toBe(true);
-    expect(main.getSession().provider).toBe(next);
+    assert.notEqual(pane.destroyed, true);
+    assert.equal(main.getSession().provider, next);
     replacement.dispose();
-    expect(pane.destroyed).not.toBe(true);
-    expect(main.getSession().provider).toBeNull();
+    assert.notEqual(pane.destroyed, true);
+    assert.equal(main.getSession().provider, null);
   });
 
   it("keeps the newer output service when the old one detaches", () => {
@@ -38,10 +40,10 @@ describe("watches service replacement", () => {
     const next = { createOutputAccumulator };
     const replacement = main.consumeJupyterOutput(next);
     original.dispose();
-    expect(pane.destroyed).not.toBe(true);
-    expect(main.getSession().outputService).toBe(next);
+    assert.notEqual(pane.destroyed, true);
+    assert.equal(main.getSession().outputService, next);
     replacement.dispose();
-    expect(pane.destroyed).not.toBe(true);
-    expect(main.getSession().outputService).toBeNull();
+    assert.notEqual(pane.destroyed, true);
+    assert.equal(main.getSession().outputService, null);
   });
 });

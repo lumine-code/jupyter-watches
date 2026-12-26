@@ -1,10 +1,12 @@
-const { recordRequest, settle, createOutputAccumulator } = require("./request-fixture");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { recordRequest, settle, createOutputAccumulator } = require("../helpers/request-fixture");
 const etch = require("@lumine-code/etch");
-const { WatchStore } = require("../lib/watch-store");
-const WatchesStore = require("../lib/watches-store");
-const WatchesSession = require("../lib/watches-session");
-const Watches = require("../lib/watches");
-const WatchesPane = require("../lib/watches-pane");
+const { WatchStore } = require("../../lib/watch-store");
+const WatchesStore = require("../../lib/watches-store");
+const WatchesSession = require("../../lib/watches-session");
+const Watches = require("../../lib/watches");
+const WatchesPane = require("../../lib/watches-pane");
 
 // This panel used to live inside jupyter-repl and hang its stores off the
 // internal Kernel objects. It only ever sees the service surfaces now, so the
@@ -82,14 +84,14 @@ describe("watch store", () => {
     await settle();
     watch.run();
     await settle();
-    expect(kernel.executed).toEqual([]);
+    assert.deepEqual(kernel.executed, []);
   });
   it("runs through the kernel's watch lane once started", async () => {
     watch.setCode("df.shape");
     await settle();
     watch.toggleWatching();
     await settle();
-    expect(kernel.executed).toEqual(["df.shape"]);
+    assert.deepEqual(kernel.executed, ["df.shape"]);
   });
   it("records each result under the run that produced it", async () => {
     watch.setCode("df.shape");
@@ -107,8 +109,8 @@ describe("watch store", () => {
       execution_state: "idle",
     });
     await settle();
-    expect(watch.outputStore.runs).toBe(1);
-    expect(watch.outputStore.outputs.length).toBe(1);
+    assert.equal(watch.outputStore.runs, 1);
+    assert.equal(watch.outputStore.outputs.length, 1);
     watch.run();
     await settle();
     kernel.lastOnResults({
@@ -122,8 +124,8 @@ describe("watch store", () => {
       execution_state: "idle",
     });
     await settle();
-    expect(watch.outputStore.runs).toBe(2);
-    expect(watch.outputStore.outputs.length).toBe(2);
+    assert.equal(watch.outputStore.runs, 2);
+    assert.equal(watch.outputStore.outputs.length, 2);
   });
   it("drops a re-run while the previous one is still outstanding", async () => {
     // The idle signal is kernel-wide, so a chatty client can ask for re-runs
@@ -135,7 +137,7 @@ describe("watch store", () => {
     await settle();
     watch.run();
     await settle();
-    expect(kernel.executed).toEqual(["df.shape"]);
+    assert.deepEqual(kernel.executed, ["df.shape"]);
     kernel.lastOnResults({
       output_type: "status",
       execution_state: "idle",
@@ -143,7 +145,7 @@ describe("watch store", () => {
     await settle();
     watch.run();
     await settle();
-    expect(kernel.executed).toEqual(["df.shape", "df.shape"]);
+    assert.deepEqual(kernel.executed, ["df.shape", "df.shape"]);
   });
   it("releases a run the kernel answers with an error", async () => {
     // A restart or a dead process settles an outstanding watch with an error
@@ -152,7 +154,7 @@ describe("watch store", () => {
     await settle();
     watch.toggleWatching();
     await settle();
-    expect(kernel.executed).toEqual(["df.shape"]);
+    assert.deepEqual(kernel.executed, ["df.shape"]);
     kernel.lastOnResults({
       output_type: "error",
       ename: "ExecutionAborted",
@@ -162,13 +164,13 @@ describe("watch store", () => {
     await settle();
     watch.run();
     await settle();
-    expect(kernel.executed).toEqual(["df.shape", "df.shape"]);
+    assert.deepEqual(kernel.executed, ["df.shape", "df.shape"]);
   });
   it("keeps its expression model independent of a view editor", async () => {
     watch.setCode("value");
-    expect(watch.editor).toBeUndefined();
-    expect(watch.getCode()).toBe("value");
-    expect(lumine.workspace.getTextEditors()).not.toContain(watch);
+    assert.equal(watch.editor, undefined);
+    assert.equal(watch.getCode(), "value");
+    assert.ok(!lumine.workspace.getTextEditors().includes(watch));
   });
   it("drops output that arrives after its watch is destroyed", async () => {
     watch.setCode("value");
@@ -184,7 +186,7 @@ describe("watch store", () => {
       text: "late value",
     });
     await settle();
-    expect(watch.outputStore.outputs).toEqual([]);
+    assert.deepEqual(watch.outputStore.outputs, []);
   });
   it("drops an earlier request's late output after a new run starts", async () => {
     watch.setCode("value");
@@ -207,8 +209,8 @@ describe("watch store", () => {
       text: "late value",
     });
     await settle();
-    expect(watch.outputStore.outputs.length).toBe(count);
-    expect(watch._running).toBe(true);
+    assert.equal(watch.outputStore.outputs.length, count);
+    assert.equal(watch._running, true);
   });
   it("settles a run whose kernel wrapper throws synchronously", async () => {
     kernel.request = () => {
@@ -216,9 +218,9 @@ describe("watch store", () => {
     };
     watch.setCode("value");
     await settle();
-    expect(() => watch.toggleWatching()).not.toThrow();
-    expect(watch._running).toBe(false);
-    expect(watch.outputStore.outputs[0].evalue).toBe("Kernel restarted");
+    assert.doesNotThrow(() => watch.toggleWatching());
+    assert.equal(watch._running, false);
+    assert.equal(watch.outputStore.outputs[0].evalue, "Kernel restarted");
   });
 });
 describe("watches store", () => {
@@ -248,44 +250,44 @@ describe("watches store", () => {
     paused.setCode("b");
     await settle();
     kernel.executed.length = 0;
-    expect(kernel.idleCallbacks.length).toBe(1);
+    assert.equal(kernel.idleCallbacks.length, 1);
     kernel.idleCallbacks[0]();
     await settle();
-    expect(kernel.executed).toEqual(["a"]);
+    assert.deepEqual(kernel.executed, ["a"]);
   });
   it("reuses the last watch while it is still empty", async () => {
     const first = store.createWatch();
-    expect(store.createWatch()).toBe(first);
+    assert.equal(store.createWatch(), first);
     first.setCode("df");
     await settle();
-    expect(store.createWatch()).not.toBe(first);
+    assert.notEqual(store.createWatch(), first);
   });
   it("starts watching a selection handed over from an editor", async () => {
     store.addWatchFromEditor({
       getSelectedText: () => "df.head()",
     });
     await settle();
-    expect(store.watches.length).toBe(1);
-    expect(store.watches[0].getCode()).toBe("df.head()");
-    expect(store.watches[0].isWatching).toBe(true);
-    expect(kernel.executed).toEqual(["df.head()"]);
+    assert.equal(store.watches.length, 1);
+    assert.equal(store.watches[0].getCode(), "df.head()");
+    assert.equal(store.watches[0].isWatching, true);
+    assert.deepEqual(kernel.executed, ["df.head()"]);
   });
   it("finds and removes a watch by its editor", async () => {
     const watch = store.createWatch();
     const editor = {};
     const edge = store.registerEditor(watch, editor);
-    expect(store.removeWatchForEditor(editor)).toBe(true);
-    expect(store.watches.length).toBe(0);
-    expect(watch.destroyed).toBe(true);
+    assert.equal(store.removeWatchForEditor(editor), true);
+    assert.ok(store.watches.length === 0);
+    assert.equal(watch.destroyed, true);
     edge.dispose();
-    expect(store.editors.size).toBe(0);
+    assert.ok(store.editors.size === 0);
   });
   it("lets go of the idle hook when destroyed", async () => {
-    expect(kernel.idleCallbacks.length).toBe(1);
+    assert.equal(kernel.idleCallbacks.length, 1);
     store.destroy();
     await settle();
     store = null;
-    expect(kernel.idleCallbacks.length).toBe(0);
+    assert.ok(kernel.idleCallbacks.length === 0);
   });
 });
 describe("watches session", () => {
@@ -303,13 +305,13 @@ describe("watches session", () => {
     session.setProvider(fakeProvider(first));
     await settle();
     const store = session.storeFor();
-    expect(session.storeFor()).toBe(store);
-    expect(session.storeFor(second)).not.toBe(store);
+    assert.equal(session.storeFor(), store);
+    assert.notEqual(session.storeFor(second), store);
   });
   it("keeps watch models available without a renderer", async () => {
     outputConnection.dispose();
     session.setProvider(fakeProvider(fakeKernel()));
-    expect(session.storeFor()).not.toBeNull();
+    assert.notEqual(session.storeFor(), null);
   });
   it("drops the store of a kernel that goes away", async () => {
     const kernel = fakeKernel();
@@ -318,11 +320,11 @@ describe("watches session", () => {
     await settle();
     session.storeFor();
     await settle();
-    expect(kernel.idleCallbacks.length).toBe(1);
+    assert.equal(kernel.idleCallbacks.length, 1);
     provider.listeners.removed[0](kernel);
     await settle();
-    expect(session.kernel).toBe(null);
-    expect(kernel.idleCallbacks.length).toBe(0);
+    assert.equal(session.kernel, null);
+    assert.ok(kernel.idleCallbacks.length === 0);
   });
   it("releases old models and idle hooks when its kernel provider detaches", async () => {
     const kernel = fakeKernel();
@@ -330,9 +332,9 @@ describe("watches session", () => {
     const store = session.storeFor();
     const watch = store.createWatch();
     session.setProvider(null);
-    expect(session.stores.size).toBe(0);
-    expect(watch.destroyed).toBe(true);
-    expect(kernel.idleCallbacks.length).toBe(0);
+    assert.ok(session.stores.size === 0);
+    assert.equal(watch.destroyed, true);
+    assert.ok(kernel.idleCallbacks.length === 0);
   });
   it("preserves expressions and owned history across renderer removal and replacement", async () => {
     const kernel = fakeKernel();
@@ -347,11 +349,11 @@ describe("watches session", () => {
     });
     outputConnection.dispose();
     session.consumeOutputService(fakeOutputService());
-    expect(session.storeFor()).toBe(original);
-    expect(watch.getCode()).toBe("value");
-    expect(watch.outputStore.outputs[0].text).toBe("retained");
-    expect(watch.destroyed).not.toBe(true);
-    expect(kernel.idleCallbacks.length).toBe(1);
+    assert.equal(session.storeFor(), original);
+    assert.equal(watch.getCode(), "value");
+    assert.equal(watch.outputStore.outputs[0].text, "retained");
+    assert.notEqual(watch.destroyed, true);
+    assert.equal(kernel.idleCallbacks.length, 1);
   });
 });
 describe("watches panel", () => {
@@ -377,7 +379,7 @@ describe("watches panel", () => {
     session.setProvider(fakeProvider(null));
     render();
     await settle();
-    expect(component.element.textContent).toContain("No kernel running");
+    assert.ok(component.element.textContent.includes("No kernel running"));
   });
   it("renders one view per watch, each with its history", async () => {
     session.setProvider(fakeProvider(fakeKernel()));
@@ -390,26 +392,26 @@ describe("watches panel", () => {
     await settle();
     flush(component);
     await settle();
-    expect(component.element.querySelectorAll(".watch-view").length).toBe(2);
-    expect(component.element.querySelectorAll(".history").length).toBe(2);
+    assert.equal(component.element.querySelectorAll(".watch-view").length, 2);
+    assert.equal(component.element.querySelectorAll(".history").length, 2);
   });
   it("restores the empty body after the last watch while keeping Add watch reachable", async () => {
     session.setProvider(fakeProvider(fakeKernel()));
     await settle();
     render();
     const empty = () => component.element.querySelector(".panel-empty-state");
-    expect(empty().textContent).toBe("No watches to display.");
-    expect(empty().contains(component.element.querySelector("button"))).toBeFalse();
+    assert.equal(empty().textContent, "No watches to display.");
+    assert.equal(empty().contains(component.element.querySelector("button")), false);
     const store = session.storeFor();
     component.element.querySelector("button").click();
     flush(component);
     await settle();
-    expect(empty()).toBeNull();
-    expect(component.element.querySelector(".watch-view")).not.toBeNull();
+    assert.equal(empty(), null);
+    assert.notEqual(component.element.querySelector(".watch-view"), null);
     store.removeWatchByRef(store.watches[0]);
     flush(component);
-    expect(empty().textContent).toBe("No watches to display.");
-    expect(component.element.querySelector("button").textContent).toContain("Add watch");
+    assert.equal(empty().textContent, "No watches to display.");
+    assert.ok(component.element.querySelector("button").textContent.includes("Add watch"));
   });
   it("keeps the real watch editor attached across a patch", async () => {
     session.setProvider(fakeProvider(fakeKernel()));
@@ -420,10 +422,11 @@ describe("watches panel", () => {
     flush(component);
     await settle();
     const attached = component.element.querySelector(".watch-editor-container lumine-text-editor");
-    expect(attached).toBeTruthy();
+    assert.ok(attached);
     flush(component);
     await settle();
-    expect(component.element.querySelector(".watch-editor-container lumine-text-editor")).toBe(
+    assert.equal(
+      component.element.querySelector(".watch-editor-container lumine-text-editor"),
       attached,
     );
   });
@@ -437,10 +440,10 @@ describe("watches pane teardown", () => {
     const pane = lumine.workspace.getRightDock().getActivePane();
     pane.addItem(item);
     await settle();
-    expect(pane.getItems()).toContain(item);
+    assert.ok(pane.getItems().includes(item));
     item.destroy();
     await settle();
-    expect(pane.getItems()).not.toContain(item);
+    assert.ok(!pane.getItems().includes(item));
     session.destroy();
     await settle();
   });
@@ -449,7 +452,7 @@ describe("watches pane teardown", () => {
     const item = new WatchesPane(session);
     item.destroy();
     await settle();
-    expect(() => item.destroy()).not.toThrow();
+    assert.doesNotThrow(() => item.destroy());
     session.destroy();
     await settle();
   });

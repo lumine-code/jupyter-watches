@@ -1,14 +1,16 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const etch = require("@lumine-code/etch");
-const { WatchStore } = require("../lib/watch-store");
-const Watch = require("../lib/watch");
-const WatchesSession = require("../lib/watches-session");
-const WatchesPane = require("../lib/watches-pane");
+const { WatchStore } = require("../../lib/watch-store");
+const Watch = require("../../lib/watch");
+const WatchesSession = require("../../lib/watches-session");
+const WatchesPane = require("../../lib/watches-pane");
 const {
   recordRequest,
   generationKernel,
   settle,
   createOutputAccumulator,
-} = require("./request-fixture");
+} = require("../helpers/request-fixture");
 function kernel() {
   return generationKernel({
     language: "python",
@@ -20,14 +22,12 @@ function kernel() {
   });
 }
 describe("owned watch models", () => {
-  it("renders each selected history run with the session generation that produced it", async () => {
+  it("renders each selected history run with the session generation that produced it", async (t) => {
     const source = kernel();
     const watch = new WatchStore(source, createOutputAccumulator);
     const outputService = {
       normalizeOutput: (output) => output,
-      renderDisplay: jasmine
-        .createSpy("renderDisplay")
-        .and.callFake((output) => etch.dom("pre", {}, output.data["text/plain"])),
+      renderDisplay: t.mock.fn((output) => etch.dom("pre", {}, output.data["text/plain"])),
     };
     const component = new Watch({ store: watch, getOutputService: () => outputService });
     const oldOutput = {
@@ -54,36 +54,34 @@ describe("owned watch models", () => {
 
       watch.outputStore.setIndex(0);
       etch.updateSync(component);
-      expect(outputService.renderDisplay.calls.mostRecent().args).toEqual([
+      assert.deepEqual(outputService.renderDisplay.mock.calls.at(-1).arguments, [
         oldOutput,
         { kernel: source, kernelGeneration: 0 },
       ]);
-      expect(component.element.textContent).toContain("old plot");
-      expect(source.generation).toBe(1);
+      assert.ok(component.element.textContent.includes("old plot"));
+      assert.equal(source.generation, 1);
 
       watch.outputStore.setIndex(1);
       etch.updateSync(component);
-      expect(outputService.renderDisplay.calls.mostRecent().args).toEqual([
+      assert.deepEqual(outputService.renderDisplay.mock.calls.at(-1).arguments, [
         newOutput,
         { kernel: source, kernelGeneration: 1 },
       ]);
-      expect(component.element.textContent).toContain("new plot");
-      expect(watch.outputStore.history).toEqual([[oldOutput], [newOutput]]);
-      expect(watch.outputStore.outputs).toEqual([oldOutput, newOutput]);
+      assert.ok(component.element.textContent.includes("new plot"));
+      assert.deepEqual(watch.outputStore.history, [[oldOutput], [newOutput]]);
+      assert.deepEqual(watch.outputStore.outputs, [oldOutput, newOutput]);
     } finally {
       component.destroy();
       watch.destroy();
     }
   });
 
-  it("keeps unattributed history detached across renderer replacement and a new generation", async () => {
+  it("keeps unattributed history detached across renderer replacement and a new generation", async (t) => {
     const source = kernel();
     const watch = new WatchStore(source);
     const renderer = () => ({
       normalizeOutput: (output) => output,
-      renderDisplay: jasmine
-        .createSpy("renderDisplay")
-        .and.callFake((output) => etch.dom("pre", {}, output.text)),
+      renderDisplay: t.mock.fn((output) => etch.dom("pre", {}, output.text)),
     });
     const original = renderer();
     const storedOutput = { output_type: "stream", name: "stdout", text: "stored" };
@@ -91,7 +89,7 @@ describe("owned watch models", () => {
     watch.outputStore.appendOutput(storedOutput);
     const component = new Watch({ store: watch, getOutputService: () => original });
     try {
-      expect(original.renderDisplay.calls.mostRecent().args[1]).toEqual({
+      assert.deepEqual(original.renderDisplay.mock.calls.at(-1).arguments[1], {
         kernel: source,
         kernelGeneration: null,
       });
@@ -99,7 +97,7 @@ describe("owned watch models", () => {
       watch.outputStore.setAccumulatorFactory(createOutputAccumulator);
       const replacement = renderer();
       await component.update({ getOutputService: () => replacement });
-      expect(replacement.renderDisplay.calls.mostRecent().args[1]).toEqual({
+      assert.deepEqual(replacement.renderDisplay.mock.calls.at(-1).arguments[1], {
         kernel: source,
         kernelGeneration: null,
       });
@@ -110,14 +108,14 @@ describe("owned watch models", () => {
       source.requests[0].finish();
       await settle();
       etch.updateSync(component);
-      expect(replacement.renderDisplay.calls.mostRecent().args[1]).toEqual({
+      assert.deepEqual(replacement.renderDisplay.mock.calls.at(-1).arguments[1], {
         kernel: source,
         kernelGeneration: 1,
       });
       watch.outputStore.setIndex(0);
       etch.updateSync(component);
-      expect(replacement.renderDisplay.calls.mostRecent().args[1].kernelGeneration).toBeNull();
-      expect(watch.outputStore.history).toEqual([[storedOutput], [newOutput]]);
+      assert.equal(replacement.renderDisplay.mock.calls.at(-1).arguments[1].kernelGeneration, null);
+      assert.deepEqual(watch.outputStore.history, [[storedOutput], [newOutput]]);
     } finally {
       component.destroy();
       watch.destroy();
@@ -132,13 +130,13 @@ describe("owned watch models", () => {
     source.requests[0].receive({ output_type: "stream", name: "stdout", text: "retained" });
     source.advanceGeneration();
     await settle();
-    expect(source.requests[0].disposed).toBe(true);
-    expect(watch.getCode()).toBe("value");
-    expect(watch.outputStore.outputs[0].text).toBe("retained");
-    expect(watch.isWatching).toBe(true);
-    expect(watch._running).toBe(false);
+    assert.equal(source.requests[0].disposed, true);
+    assert.equal(watch.getCode(), "value");
+    assert.equal(watch.outputStore.outputs[0].text, "retained");
+    assert.equal(watch.isWatching, true);
+    assert.equal(watch._running, false);
     watch.run();
-    expect(source.requests[1].generation).toBe(1);
+    assert.equal(source.requests[1].generation, 1);
     watch.destroy();
   });
   it("recreates view editors without recreating the watch definition or its outputs", async () => {
@@ -150,45 +148,44 @@ describe("owned watch models", () => {
     const original = new WatchesPane(session);
     etch.updateSync(original.component);
     const firstEditor = [...session.storeFor().editors.keys()][0];
-    expect(firstEditor.getText()).toBe("value");
+    assert.equal(firstEditor.getText(), "value");
     original.destroy();
     await settle();
-    expect(firstEditor.isDestroyed()).toBe(true);
-    expect(watch.destroyed).not.toBe(true);
+    assert.equal(firstEditor.isDestroyed(), true);
+    assert.notEqual(watch.destroyed, true);
     const replacement = new WatchesPane(session);
     etch.updateSync(replacement.component);
     const secondEditor = [...session.storeFor().editors.keys()][0];
-    expect(secondEditor).not.toBe(firstEditor);
-    expect(secondEditor.getText()).toBe("value");
-    expect(replacement.element.textContent).toContain("retained");
+    assert.notEqual(secondEditor, firstEditor);
+    assert.equal(secondEditor.getText(), "value");
+    assert.ok(replacement.element.textContent.includes("retained"));
     replacement.destroy();
     session.destroy();
   });
-  it("incrementally bounds thousands of chunks and preserves cursor, clear and display state across renderer replacement", async () => {
+  it("incrementally bounds thousands of chunks and preserves cursor, clear and display state across renderer replacement", async (t) => {
     const source = kernel();
     const session = new WatchesSession();
     session.setKernel(source);
-    const factory = () =>
-      jasmine.createSpy("pure accumulator factory").and.callFake(createOutputAccumulator);
+    const factory = () => t.mock.fn(createOutputAccumulator);
     const first = { createOutputAccumulator: factory() };
     let outputConnection = session.consumeOutputService(first);
     const watch = session.storeFor().createWatch();
     watch.setCode("value");
     watch.toggleWatching();
     const request = source.requests[0];
-    expect(request.specification.collectOutputs).toBe(false);
+    assert.equal(request.specification.collectOutputs, false);
     for (let index = 0; index < 5000; index++)
       request.receive({ output_type: "stream", name: "stdout", text: "x" });
-    expect(watch.outputStore.outputs.length).toBe(1);
-    expect(watch.outputStore.outputs[0].text.length).toBe(5000);
+    assert.equal(watch.outputStore.outputs.length, 1);
+    assert.equal(watch.outputStore.outputs[0].text.length, 5000);
     request.receive({ output_type: "stream", name: "stdout", text: "\r" });
     outputConnection.dispose();
     const replacement = { createOutputAccumulator: factory() };
     outputConnection = session.consumeOutputService(replacement);
     request.receive({ output_type: "stream", name: "stdout", text: "Y" });
-    expect(watch.outputStore.outputs[0].text).toBe("Y" + "x".repeat(4999));
-    expect(first.createOutputAccumulator).toHaveBeenCalledTimes(1);
-    expect(replacement.createOutputAccumulator).not.toHaveBeenCalled();
+    assert.equal(watch.outputStore.outputs[0].text, "Y" + "x".repeat(4999));
+    assert.equal(first.createOutputAccumulator.mock.callCount(), 1);
+    assert.equal(replacement.createOutputAccumulator.mock.callCount(), 0);
     request.receive({
       output_type: "display_data",
       transient: { display_id: "value" },
@@ -204,18 +201,18 @@ describe("owned watch models", () => {
       data: { "text/plain": "updated" },
       metadata: {},
     });
-    expect(watch.outputStore.outputs.length).toBe(2);
-    expect(watch.outputStore.outputs[1].data["text/plain"]).toBe("updated");
+    assert.equal(watch.outputStore.outputs.length, 2);
+    assert.equal(watch.outputStore.outputs[1].data["text/plain"], "updated");
     request.receive({ output_type: "stream", name: "stdout", text: "after" });
-    expect(watch.outputStore.outputs.length).toBe(1);
-    expect(watch.outputStore.outputs[0].text).toBe("after");
+    assert.equal(watch.outputStore.outputs.length, 1);
+    assert.equal(watch.outputStore.outputs[0].text, "after");
     request.finish();
     await settle();
     outputConnection.dispose();
     watch.run();
     source.requests[1].receive({ output_type: "stream", name: "stdout", text: "new run" });
-    expect(watch.outputStore.history[0][0].text).toBe("after");
-    expect(watch.outputStore.history[1][0].text).toBe("new run");
+    assert.equal(watch.outputStore.history[0][0].text, "after");
+    assert.equal(watch.outputStore.history[1][0].text, "new run");
     session.destroy();
   });
 
@@ -228,8 +225,8 @@ describe("owned watch models", () => {
     const outputConnection = session.consumeOutputService({ createOutputAccumulator });
     outputConnection.dispose();
     watch.outputStore.appendOutput({ output_type: "stream", name: "stdout", text: "X" });
-    expect(watch.outputStore.outputs.length).toBe(1);
-    expect(watch.outputStore.outputs[0].text).toBe("Xbcd");
+    assert.equal(watch.outputStore.outputs.length, 1);
+    assert.equal(watch.outputStore.outputs[0].text, "Xbcd");
     session.destroy();
   });
 
@@ -242,11 +239,11 @@ describe("owned watch models", () => {
     request.receive({ output_type: "stream", name: "stdout", text: "partial" });
     request.finish({ status: "timeout" });
     await settle();
-    expect(watch.outputStore.outputs[0].text).toBe("partial");
-    expect(watch.outputStore.outputs[1].output_type).toBe("error");
-    expect(watch.outputStore.outputs[1].evalue).toContain("timeout");
-    expect(watch._running).toBe(false);
-    expect((await request.done).outputs).toEqual([]);
+    assert.equal(watch.outputStore.outputs[0].text, "partial");
+    assert.equal(watch.outputStore.outputs[1].output_type, "error");
+    assert.ok(watch.outputStore.outputs[1].evalue.includes("timeout"));
+    assert.equal(watch._running, false);
+    assert.deepEqual((await request.done).outputs, []);
     watch.destroy();
   });
 });

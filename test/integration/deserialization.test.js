@@ -1,6 +1,8 @@
-const { createOutputAccumulator } = require("./request-fixture");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { createOutputAccumulator } = require("../helpers/request-fixture");
 const path = require("path");
-const manifest = require("../package.json");
+const manifest = require("../../package.json");
 let main;
 let WatchesSession;
 let WatchesPane;
@@ -49,9 +51,9 @@ function fakeOutputService() {
 describe("restoring the Watches pane", () => {
   let loadedPackage = null;
   beforeEach(() => {
-    main = require("../lib/main");
-    WatchesSession = require("../lib/watches-session");
-    WatchesPane = require("../lib/watches-pane");
+    main = require("../../lib/main");
+    WatchesSession = require("../../lib/watches-session");
+    WatchesPane = require("../../lib/watches-pane");
   });
   afterEach(async () => {
     if (loadedPackage && lumine.packages.isPackageActive(loadedPackage.name)) {
@@ -64,20 +66,23 @@ describe("restoring the Watches pane", () => {
     }
     loadedPackage = null;
   });
-  it("adopts the session's restored item once without scanning unrelated tabs", () => {
+  it("adopts the session's restored item once without scanning unrelated tabs", (t) => {
     main.initialize();
     const workspace = lumine.workspace;
     const item = new WatchesPane(main.getSession());
     workspace.getRightDock().getActivePane().addItem(item);
-    const scan = spyOn(workspace, "getPaneItems").and.callThrough();
-    const lookup = spyOn(workspace, "getPaneItemsForURI").and.callThrough();
-    expect(main.deserializeWatchesPane()).toBe(item);
-    expect(main.deserializeWatchesPane()).toBe(item);
-    expect(lookup).toHaveBeenCalledOnceWith(main.WATCHES_URI);
-    expect(scan).not.toHaveBeenCalled();
+    const scan = t.mock.method(workspace, "getPaneItems");
+    const lookup = t.mock.method(workspace, "getPaneItemsForURI");
+    assert.equal(main.deserializeWatchesPane(), item);
+    assert.equal(main.deserializeWatchesPane(), item);
+    assert.deepEqual(
+      lookup.mock.calls.map((call) => call.arguments),
+      [[main.WATCHES_URI]],
+    );
+    assert.equal(scan.mock.callCount(), 0);
     main.deactivate();
-    expect(item.isDestroyed()).toBeTrue();
-    expect(workspace.paneForItem(item)).toBeUndefined();
+    assert.equal(item.isDestroyed(), true);
+    assert.equal(workspace.paneForItem(item), undefined);
   });
 
   it("does not adopt or destroy a different session's item with the same URI", () => {
@@ -86,22 +91,22 @@ describe("restoring the Watches pane", () => {
     try {
       lumine.workspace.getLeftDock().getActivePane().addItem(item);
       const current = main.deserializeWatchesPane();
-      expect(current).not.toBe(item);
+      assert.notEqual(current, item);
       main.deactivate();
-      expect(current.isDestroyed()).toBeTrue();
-      expect(item.isDestroyed()).toBeFalse();
+      assert.equal(current.isDestroyed(), true);
+      assert.equal(item.isDestroyed(), false);
     } finally {
       item.destroy();
       other.destroy();
     }
   });
 
-  it("retains a new session opened during the previous session's teardown", () => {
+  it("retains a new session opened during the previous session's teardown", (t) => {
     main.activate();
     const item = main.deserializeWatchesPane();
     lumine.workspace.getRightDock().getActivePane().addItem(item);
     const previous = main.consumeAutocompleteWatchEditor(() => null);
-    const service = jasmine.createSpy("watch editor");
+    const service = t.mock.fn();
     let replacement;
     item.onDidDestroy(() => {
       replacement = main.deserializeWatchesPane();
@@ -109,126 +114,131 @@ describe("restoring the Watches pane", () => {
     });
     main.deactivate();
     previous.dispose();
-    expect(require("../lib/autocomplete").autocompleteConsumer.watchEditor).toBe(service);
-    expect(item.session.destroyed).toBeTrue();
-    expect(main.getSession()).toBe(replacement.session);
-    expect(replacement.session).not.toBe(item.session);
-    expect(main.deserializeWatchesPane()).toBe(replacement);
-    expect(replacement.isDestroyed()).toBeFalse();
+    assert.equal(require("../../lib/autocomplete").autocompleteConsumer.watchEditor, service);
+    assert.equal(item.session.destroyed, true);
+    assert.equal(main.getSession(), replacement.session);
+    assert.notEqual(replacement.session, item.session);
+    assert.equal(main.deserializeWatchesPane(), replacement);
+    assert.equal(replacement.isDestroyed(), false);
   });
 
-  it("releases the tab and session even when the component fails during cleanup", () => {
+  it("releases the tab and session even when the component fails during cleanup", (t) => {
     main.activate();
     const item = main.deserializeWatchesPane();
     lumine.workspace.getRightDock().getActivePane().addItem(item);
     const destroy = item.component.destroy.bind(item.component);
-    spyOn(item.component, "destroy").and.callFake(() => {
+    t.mock.method(item.component, "destroy", () => {
       destroy();
       throw new Error("component cleanup failed");
     });
-    expect(() => main.deactivate()).toThrowError("component cleanup failed");
-    expect(item.session.destroyed).toBeTrue();
-    expect(item.emitter.disposed).toBeTrue();
-    expect(lumine.workspace.paneForItem(item)).toBeUndefined();
+    assert.throws(
+      () => main.deactivate(),
+      (error) => error instanceof Error && error.message === "component cleanup failed",
+    );
+    assert.equal(item.session.destroyed, true);
+    assert.equal(item.emitter.disposed, true);
+    assert.equal(lumine.workspace.paneForItem(item), undefined);
   });
 
   it("declares the deserializer method named by its serialized state", () => {
-    expect(manifest.deserializers[DESERIALIZER]).toBe("deserializeWatchesPane");
-    expect(typeof main.deserializeWatchesPane).toBe("function");
+    assert.equal(manifest.deserializers[DESERIALIZER], "deserializeWatchesPane");
+    assert.equal(typeof main.deserializeWatchesPane, "function");
   });
   it("serializes only the pane's identity", () => {
     main.initialize();
     const item = main.deserializeWatchesPane();
-    expect(item.serialize()).toEqual({
+    assert.deepEqual(item.serialize(), {
       deserializer: DESERIALIZER,
     });
-    expect(item.getDefaultLocation()).toBe("right");
-    expect(item.getAllowedLocations()).toEqual(["right", "left"]);
+    assert.equal(item.getDefaultLocation(), "right");
+    assert.deepEqual(item.getAllowedLocations(), ["right", "left"]);
   });
-  it("round-trips through the manifest-registered proxy before activation", () => {
+  it("round-trips through the manifest-registered proxy before activation", (t) => {
     const sourceSession = new WatchesSession();
     const source = new WatchesPane(sourceSession);
     const state = source.serialize();
     source.destroy();
     sourceSession.destroy();
-    spyOn(lumine.packages, "hasActivatedInitialPackages").and.returnValue(false);
-    loadedPackage = lumine.packages.loadPackage(path.resolve(__dirname, ".."));
+    t.mock.method(lumine.packages, "hasActivatedInitialPackages", () => false);
+    loadedPackage = lumine.packages.loadPackage(path.resolve(__dirname, "../.."));
     const restored = lumine.deserializers.deserialize(state);
     main = loadedPackage.mainModule;
-    expect(restored).toBeTruthy();
-    expect(restored.serialize()).toEqual(state);
-    expect(restored.component.session).toBe(main.getSession());
-    expect(loadedPackage.mainInitialized).toBe(true);
-    expect(loadedPackage.mainActivated).toBe(false);
+    assert.ok(restored);
+    assert.deepEqual(restored.serialize(), state);
+    assert.equal(restored.component.session, main.getSession());
+    assert.equal(loadedPackage.mainInitialized, true);
+    assert.equal(loadedPackage.mainActivated, false);
   });
   it("keeps the restored pane and its session when activation follows", () => {
     main.initialize();
     const restored = main.deserializeWatchesPane();
     const initializedSession = main.getSession();
     main.activate();
-    expect(main.getSession()).toBe(initializedSession);
-    expect(restored.component.session).toBe(initializedSession);
-    expect(main.deserializeWatchesPane()).toBe(restored);
+    assert.equal(main.getSession(), initializedSession);
+    assert.equal(restored.component.session, initializedSession);
+    assert.equal(main.deserializeWatchesPane(), restored);
   });
   it("wires late kernel and output services into the restored session", async () => {
     main.initialize();
     const restored = main.deserializeWatchesPane();
     const initializedSession = main.getSession();
     main.activate();
-    expect(
+    assert.equal(
       await lumine.workspace.open(main.WATCHES_URI, {
         searchAllPanes: true,
       }),
-    ).toBe(restored);
+      restored,
+    );
     const kernel = fakeKernel();
     const provider = fakeProvider(kernel);
     const outputService = fakeOutputService();
     const kernelConnection = main.consumeJupyterKernel(provider);
     const outputConnection = main.consumeJupyterOutput(outputService);
-    expect(main.getSession()).toBe(initializedSession);
-    expect(restored.component.session).toBe(initializedSession);
-    expect(initializedSession.provider).toBe(provider);
-    expect(initializedSession.outputService).toBe(outputService);
-    expect(initializedSession.storeFor().kernel).toBe(kernel);
+    assert.equal(main.getSession(), initializedSession);
+    assert.equal(restored.component.session, initializedSession);
+    assert.equal(initializedSession.provider, provider);
+    assert.equal(initializedSession.outputService, outputService);
+    assert.equal(initializedSession.storeFor().kernel, kernel);
     outputConnection.dispose();
-    expect(restored.destroyed).not.toBe(true);
-    expect(lumine.workspace.getPaneItems()).toContain(restored);
+    assert.notEqual(restored.destroyed, true);
+    assert.ok(lumine.workspace.getPaneItems().includes(restored));
     kernelConnection.dispose();
-    expect(provider.disposedSubscriptions).toBe(2);
+    assert.equal(provider.disposedSubscriptions, 2);
   });
   it("keeps the restored tab when the late kernel provider goes away", async () => {
     main.initialize();
     const restored = main.deserializeWatchesPane();
     main.activate();
-    expect(
+    assert.equal(
       await lumine.workspace.open(main.WATCHES_URI, {
         searchAllPanes: true,
       }),
-    ).toBe(restored);
+      restored,
+    );
     const provider = fakeProvider(fakeKernel());
     const kernelConnection = main.consumeJupyterKernel(provider);
     const outputConnection = main.consumeJupyterOutput(fakeOutputService());
     kernelConnection.dispose();
-    expect(provider.disposedSubscriptions).toBe(2);
-    expect(restored.destroyed).not.toBe(true);
-    expect(lumine.workspace.getPaneItems()).toContain(restored);
+    assert.equal(provider.disposedSubscriptions, 2);
+    assert.notEqual(restored.destroyed, true);
+    assert.ok(lumine.workspace.getPaneItems().includes(restored));
     outputConnection.dispose();
   });
   it("creates a new singleton after the restored pane is closed", () => {
     main.initialize();
     const first = main.deserializeWatchesPane();
     first.destroy();
-    expect(main.deserializeWatchesPane()).not.toBe(first);
+    assert.notEqual(main.deserializeWatchesPane(), first);
   });
-  it("destroys the restored component and session once on deactivation", () => {
+  it("destroys the restored component and session once on deactivation", (t) => {
     main.initialize();
     const item = main.deserializeWatchesPane();
     const session = main.getSession();
-    spyOn(item.component, "destroy").and.callThrough();
-    spyOn(session, "destroy").and.callThrough();
+    t.mock.method(item.component, "destroy");
+    t.mock.method(session, "destroy");
     main.activate();
     main.deactivate();
-    expect(item.component.destroy).toHaveBeenCalledTimes(1);
-    expect(session.destroy).toHaveBeenCalledTimes(1);
+    assert.equal(item.component.destroy.mock.callCount(), 1);
+    assert.equal(session.destroy.mock.callCount(), 1);
   });
 });

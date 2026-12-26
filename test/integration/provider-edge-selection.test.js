@@ -1,17 +1,18 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { CompositeDisposable, Disposable, Emitter } = require("lumine");
-const { recordRequest, createOutputAccumulator } = require("./request-fixture");
+const { recordRequest, createOutputAccumulator } = require("../helpers/request-fixture");
 describe("jupyter-watches surviving service connections", () => {
   let editor, pane, leases, kernel;
   const flush = () =>
     new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
-    spyOn(lumine.clipboard, "write");
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    t.mock.method(lumine.clipboard, "write", () => {});
     leases = [];
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("jupyter-watches");
     editor = await lumine.workspace.open();
     editor.setText("value");
@@ -76,7 +77,7 @@ describe("jupyter-watches surviving service connections", () => {
     await lumine.commands.dispatch(editor.element, "jupyter-watches:add");
     await flush();
     const request = target.requests[previous];
-    expect(request?.specification.code).toBe("value");
+    assert.equal(request?.specification.code, "value");
     if (request) {
       request.receive({ output_type: "stream", name: "stdout", text: "docs" });
       request.finish();
@@ -86,7 +87,7 @@ describe("jupyter-watches surviving service connections", () => {
       .paneForURI("lumine://jupyter-watches")
       ?.getItems()
       .find((item) => item.getURI?.() === "lumine://jupyter-watches");
-    expect(pane?.element.textContent).toContain("docs");
+    assert.ok(pane?.element.textContent.includes("docs"));
     return pane;
   }
   it("retains the shared kernel provider after its newest connection retires", async () => {
@@ -102,14 +103,14 @@ describe("jupyter-watches surviving service connections", () => {
     const pending = kernel.requests.at(-1);
     latest.dispose();
     await flush();
-    expect(session.storeFor(kernel)).toBe(store);
-    expect(store.watches).toEqual([watch]);
-    expect(pending.disposed).not.toBeTrue();
+    assert.equal(session.storeFor(kernel), store);
+    assert.deepEqual(store.watches, [watch]);
+    assert.notEqual(pending.disposed, true);
 
     pending.receive({ output_type: "stream", name: "stdout", text: "retained result" });
     pending.finish();
     await flush();
-    expect(pane.element.textContent).toContain("retained result");
+    assert.ok(pane.element.textContent.includes("retained result"));
   });
   it("restores the surviving kernel provider after its replacement retires", async () => {
     provide("jupyter.kernel", provider());
@@ -121,16 +122,26 @@ describe("jupyter-watches surviving service connections", () => {
     await flush();
     await run();
   });
-  it("uses the surviving kernel for watches added during the newer provider's cleanup", async () => {
+  it("uses the surviving kernel for watches added during the newer provider's cleanup", async (t) => {
     const main = lumine.packages.getActivePackage("jupyter-watches").mainModule;
     const cache = main.provideMcpTools().find(({ name }) => name === "ListJupyterWatches");
-    const runningKernels = jasmine.createSpy("live kernel enumeration").and.returnValue([kernel]);
+    const runningKernels = t.mock.fn(
+      (
+        (value) => () =>
+          value
+      )([kernel]),
+    );
     provide("jupyter.kernel", { ...provider(), getRunningKernels: runningKernels });
     const other = makeKernel("retiring");
-    const lookup = jasmine.createSpy("retiring kernel lookup").and.returnValue(other);
-    const state = jasmine.createSpy("retiring kernel state").and.returnValue({
-      language: other.language,
-    });
+    const lookup = t.mock.fn(() => other);
+    const state = t.mock.fn(
+      (
+        (value) => () =>
+          value
+      )({
+        language: other.language,
+      }),
+    );
     const hub = lumine.packages.serviceHub;
     const publications = { registrations: new CompositeDisposable() };
     let command, cached;
@@ -156,12 +167,15 @@ describe("jupyter-watches surviving service connections", () => {
     publications.registrations.dispose();
     await command;
 
-    expect(cached.status).toBe("cache-unavailable");
-    expect(runningKernels).not.toHaveBeenCalled();
-    expect(lookup).not.toHaveBeenCalled();
-    expect(state).not.toHaveBeenCalled();
-    expect(other.requests.length).toBe(0);
-    expect(kernel.requests.map(({ specification }) => specification.code)).toEqual(["value"]);
+    assert.equal(cached.status, "cache-unavailable");
+    assert.equal(runningKernels.mock.callCount(), 0);
+    assert.equal(lookup.mock.callCount(), 0);
+    assert.equal(state.mock.callCount(), 0);
+    assert.ok(other.requests.length === 0);
+    assert.deepEqual(
+      kernel.requests.map(({ specification }) => specification.code),
+      ["value"],
+    );
   });
   it("ignores an obsolete kernel callback when the same provider is rebound inside its emission", () => {
     const events = new Emitter();
@@ -182,30 +196,30 @@ describe("jupyter-watches surviving service connections", () => {
     );
     provide("jupyter.kernel", service);
     const session = lumine.packages.getActivePackage("jupyter-watches").mainModule.getSession();
-    expect(session.kernel.id).toBe(kernel.id);
+    assert.equal(session.kernel.id, kernel.id);
 
     events.emit("active kernel", makeKernel("obsolete"));
 
-    expect(session.provider === service).toBeTrue();
-    expect(session.kernel.id).toBe("rebound");
+    assert.equal(session.provider === service, true);
+    assert.equal(session.kernel.id, "rebound");
   });
-  it("retains the shared renderer for the actual displayed result", async () => {
+  it("retains the shared renderer for the actual displayed result", async (t) => {
     provide("jupyter.kernel", provider());
     provide("jupyter.context", context());
     const service = output("shared:");
     const first = provide("jupyter.output", service);
     const latest = provide("jupyter.output", service);
     await run();
-    const changed = jasmine.createSpy("changed output renderer");
+    const changed = t.mock.fn();
     leases.push(pane.session.onDidChangeOutput(changed));
     latest.dispose();
     await flush();
-    expect(pane.element.textContent).toContain("shared:docs");
-    expect(changed).not.toHaveBeenCalled();
+    assert.ok(pane.element.textContent.includes("shared:docs"));
+    assert.equal(changed.mock.callCount(), 0);
     first.dispose();
     await flush();
-    expect(pane.element.querySelector(".multiline-container").textContent).toBe("docs");
-    expect(changed).toHaveBeenCalledTimes(1);
+    assert.equal(pane.element.querySelector(".multiline-container").textContent, "docs");
+    assert.equal(changed.mock.callCount(), 1);
   });
   it("restores the surviving renderer for the actual displayed result", async () => {
     provide("jupyter.kernel", provider());
@@ -213,22 +227,22 @@ describe("jupyter-watches surviving service connections", () => {
     provide("jupyter.output", output("first:"));
     const latest = provide("jupyter.output", output("second:"));
     await run();
-    expect(pane.element.textContent).toContain("second:docs");
+    assert.ok(pane.element.textContent.includes("second:docs"));
     latest.dispose();
     await flush();
-    expect(pane.element.textContent).toContain("first:docs");
+    assert.ok(pane.element.textContent.includes("first:docs"));
   });
   for (const hasSurvivor of [true, false]) {
     const fallback = hasSurvivor ? "a surviving renderer" : "plain text";
     const expected = hasSurvivor ? "live:docs" : "docs";
-    it(`renders ${fallback} in a mounted watch during earlier activation cleanup`, async () => {
+    it(`renders ${fallback} in a mounted watch during earlier activation cleanup`, async (t) => {
       provide("jupyter.kernel", provider());
       provide("jupyter.context", context());
       if (hasSurvivor) provide("jupyter.output", output("live:"));
       const retiring = output("retiring:");
-      const renderRetired = spyOn(retiring, "renderDisplay").and.callThrough();
+      const renderRetired = t.mock.method(retiring, "renderDisplay");
       const etch = require("@lumine-code/etch");
-      const renderWatch = spyOn(require("../lib/watch").prototype, "render").and.callThrough();
+      const renderWatch = t.mock.method(require("../../lib/watch").prototype, "render");
       const hub = lumine.packages.serviceHub;
       const publications = { registrations: new CompositeDisposable() };
       let watch, textDuringCleanup;
@@ -248,20 +262,20 @@ describe("jupyter-watches surviving service connections", () => {
       hub.provideForActivation("spec.before-watches-output", { "1.0.0": {} }, publications);
       hub.provideForActivation("jupyter.output", { "1.0.0": retiring }, publications);
       await run();
-      expect(pane.element.textContent).toContain("retiring:docs");
-      watch = renderWatch.calls.mostRecent().object;
+      assert.ok(pane.element.textContent.includes("retiring:docs"));
+      watch = renderWatch.mock.calls.at(-1).this;
       const input = watch.editor;
       const record = watch.store.outputStore.history[0];
-      renderRetired.calls.reset();
+      renderRetired.mock.resetCalls();
 
       publications.registrations.dispose();
 
-      expect(textDuringCleanup).toBe(expected);
-      expect(renderRetired).not.toHaveBeenCalled();
+      assert.equal(textDuringCleanup, expected);
+      assert.equal(renderRetired.mock.callCount(), 0);
       await flush();
-      expect(pane.element.querySelector(".multiline-container").textContent).toBe(expected);
-      expect(watch.editor).toBe(input);
-      expect(watch.store.outputStore.history[0]).toBe(record);
+      assert.equal(pane.element.querySelector(".multiline-container").textContent, expected);
+      assert.equal(watch.editor, input);
+      assert.equal(watch.store.outputStore.history[0], record);
     });
   }
   it("retains the real command editor's context after its newest shared connection retires", async () => {
@@ -272,13 +286,18 @@ describe("jupyter-watches surviving service connections", () => {
     latest.dispose();
     await run();
   });
-  it("uses the live editor context for a watch added during provider cleanup", async () => {
+  it("uses the live editor context for a watch added during provider cleanup", async (t) => {
     provide("jupyter.kernel", provider());
     const alternate = lumine.workspace.buildTextEditor();
     alternate.setText("retired");
     alternate.selectAll();
-    const previous = jasmine.createSpy("live context").and.returnValue(editor);
-    const retiring = jasmine.createSpy("retiring context").and.returnValue(alternate);
+    const previous = t.mock.fn(
+      (
+        (value) => () =>
+          value
+      )(editor),
+    );
+    const retiring = t.mock.fn(() => alternate);
     provide("jupyter.context", { getFocusedEditor: previous });
     const hub = lumine.packages.serviceHub;
     const publications = { registrations: new CompositeDisposable() };
@@ -304,9 +323,12 @@ describe("jupyter-watches surviving service connections", () => {
       publications.registrations.dispose();
       await command;
 
-      expect(previous).toHaveBeenCalledTimes(1);
-      expect(retiring).not.toHaveBeenCalled();
-      expect(kernel.requests.map(({ specification }) => specification.code)).toEqual(["value"]);
+      assert.equal(previous.mock.callCount(), 1);
+      assert.equal(retiring.mock.callCount(), 0);
+      assert.deepEqual(
+        kernel.requests.map(({ specification }) => specification.code),
+        ["value"],
+      );
     } finally {
       alternate.destroy();
     }
@@ -318,6 +340,6 @@ describe("jupyter-watches surviving service connections", () => {
     provide("jupyter.output", output("live:"));
     first.dispose();
     await run();
-    expect(pane.element.textContent).toContain("live:docs");
+    assert.ok(pane.element.textContent.includes("live:docs"));
   });
 });

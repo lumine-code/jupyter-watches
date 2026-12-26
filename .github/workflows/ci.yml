@@ -40,9 +40,9 @@ jobs:
         run: npm pack --dry-run
 
   integration:
-    # Run the Jasmine spec suite inside a real Lumine build; the specs exercise
+    # Run the integration tests inside a real Lumine build; the tests exercise
     # the editor runtime (text editors, config, and service wiring).
-    name: Lumine integration specs on ${{ matrix.os }}
+    name: Lumine integration tests on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -54,7 +54,6 @@ jobs:
       run:
         shell: bash
     env:
-      LUMINE_JASMINE_REPORTER: list
       LUMINE_DISABLE_SHELLING_OUT_FOR_ENVIRONMENT: "true"
       LUMINE_HOME: ${{ github.workspace }}/jupyter-watches-spec-home
       HOME: ${{ github.workspace }}/jupyter-watches-spec-home
@@ -105,13 +104,13 @@ jobs:
       - name: Rebuild native modules for Electron
         working-directory: lumine
         run: npm run build
-      - name: Run the Jasmine spec suite on Linux
+      - name: Run the integration tests on Linux
         if: runner.os == 'Linux'
         working-directory: lumine
         timeout-minutes: 20
-        run: xvfb-run --auto-servernum npm start -- --test ../jupyter-watches/spec
-      - name: Run the Jasmine spec suite on Windows and macOS
+        run: xvfb-run --auto-servernum node script/test-renderer.js ../jupyter-watches/test/integration
+      - name: Run the integration tests on Windows and macOS
         if: runner.os != 'Linux'
         working-directory: lumine
         timeout-minutes: 20
-        run: npm start -- --test ../jupyter-watches/spec
+        run: node script/test-renderer.js ../jupyter-watches/test/integration
