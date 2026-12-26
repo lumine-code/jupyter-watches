@@ -125,20 +125,12 @@ describe("jupyter-watches surviving service connections", () => {
   it("uses the surviving kernel for watches added during the newer provider's cleanup", async (t) => {
     const main = lumine.packages.getActivePackage("jupyter-watches").mainModule;
     const cache = main.provideMcpTools().find(({ name }) => name === "ListJupyterWatches");
-    const runningKernels = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )([kernel]),
-    );
+    const runningKernels = t.mock.fn(globalThis.mockResult.value([kernel]));
     provide("jupyter.kernel", { ...provider(), getRunningKernels: runningKernels });
     const other = makeKernel("retiring");
     const lookup = t.mock.fn(() => other);
     const state = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         language: other.language,
       }),
     );
@@ -291,12 +283,7 @@ describe("jupyter-watches surviving service connections", () => {
     const alternate = lumine.workspace.buildTextEditor();
     alternate.setText("retired");
     alternate.selectAll();
-    const previous = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )(editor),
-    );
+    const previous = t.mock.fn(globalThis.mockResult.value(editor));
     const retiring = t.mock.fn(() => alternate);
     provide("jupyter.context", { getFocusedEditor: previous });
     const hub = lumine.packages.serviceHub;

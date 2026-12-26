@@ -17,12 +17,7 @@ describe("watches expression autocomplete service lifecycle", () => {
 
   it("connects editors created before the service arrives", (t) => {
     consumer.watchPanelEditor(editor);
-    const service = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )(new Disposable()),
-    );
+    const service = t.mock.fn(globalThis.mockResult.value(new Disposable()));
     consumer.consume(service);
     globalThis.assertCalledWith(service, editor, ["default", "workspace-center"]);
   });
