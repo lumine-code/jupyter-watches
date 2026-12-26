@@ -75,10 +75,7 @@ describe("restoring the Watches pane", () => {
     const lookup = t.mock.method(workspace, "getPaneItemsForURI");
     assert.equal(main.deserializeWatchesPane(), item);
     assert.equal(main.deserializeWatchesPane(), item);
-    assert.deepEqual(
-      lookup.mock.calls.map((call) => call.arguments),
-      [[main.WATCHES_URI]],
-    );
+    assert.deepEqual(globalThis.callArgs(lookup), [[main.WATCHES_URI]]);
     assert.equal(scan.mock.callCount(), 0);
     main.deactivate();
     assert.equal(item.isDestroyed(), true);

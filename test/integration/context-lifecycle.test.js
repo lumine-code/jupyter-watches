@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { Disposable } = require("lumine");
 const { recordRequest, generationKernel, settle } = require("../helpers/request-fixture");
 function kernel() {
@@ -79,10 +78,10 @@ describe("jupyter-watches command context ownership", () => {
     assert.equal(dock.getActivePaneItem(), pane);
     assert.equal(document.activeElement, focused);
     await settle();
-    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    globalThis.assertCalledWith(lookup, editor);
     assert.equal(main.getSession().kernel, target);
     assert.equal(main.getSession().storeFor().watches[0].getCode(), "chosen");
-    assert.ok(active.requests.length === 0);
+    assert.equal(active.requests.length, 0);
   });
   it("keeps the new context when an older edge for the same service object detaches", async (t) => {
     const target = kernel();
@@ -103,7 +102,7 @@ describe("jupyter-watches command context ownership", () => {
     old.dispose();
     lumine.commands.dispatch(editor.element, "jupyter-watches:add");
     await settle();
-    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    globalThis.assertCalledWith(lookup, editor);
     assert.ok(target.requests.length > 0);
     current.dispose();
   });

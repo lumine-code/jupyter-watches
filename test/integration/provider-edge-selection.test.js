@@ -171,7 +171,7 @@ describe("jupyter-watches surviving service connections", () => {
     assert.equal(runningKernels.mock.callCount(), 0);
     assert.equal(lookup.mock.callCount(), 0);
     assert.equal(state.mock.callCount(), 0);
-    assert.ok(other.requests.length === 0);
+    assert.equal(other.requests.length, 0);
     assert.deepEqual(
       kernel.requests.map(({ specification }) => specification.code),
       ["value"],

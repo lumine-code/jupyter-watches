@@ -166,7 +166,7 @@ describe("watch store", () => {
     await settle();
     assert.deepEqual(kernel.executed, ["df.shape", "df.shape"]);
   });
-  it("keeps its expression model independent of a view editor", async () => {
+  it("keeps its expression model independent of a view editor", () => {
     watch.setCode("value");
     assert.equal(watch.editor, undefined);
     assert.equal(watch.getCode(), "value");
@@ -272,22 +272,22 @@ describe("watches store", () => {
     assert.equal(store.watches[0].isWatching, true);
     assert.deepEqual(kernel.executed, ["df.head()"]);
   });
-  it("finds and removes a watch by its editor", async () => {
+  it("finds and removes a watch by its editor", () => {
     const watch = store.createWatch();
     const editor = {};
     const edge = store.registerEditor(watch, editor);
     assert.equal(store.removeWatchForEditor(editor), true);
-    assert.ok(store.watches.length === 0);
+    assert.equal(store.watches.length, 0);
     assert.equal(watch.destroyed, true);
     edge.dispose();
-    assert.ok(store.editors.size === 0);
+    assert.equal(store.editors.size, 0);
   });
   it("lets go of the idle hook when destroyed", async () => {
     assert.equal(kernel.idleCallbacks.length, 1);
     store.destroy();
     await settle();
     store = null;
-    assert.ok(kernel.idleCallbacks.length === 0);
+    assert.equal(kernel.idleCallbacks.length, 0);
   });
 });
 describe("watches session", () => {
@@ -308,7 +308,7 @@ describe("watches session", () => {
     assert.equal(session.storeFor(), store);
     assert.notEqual(session.storeFor(second), store);
   });
-  it("keeps watch models available without a renderer", async () => {
+  it("keeps watch models available without a renderer", () => {
     outputConnection.dispose();
     session.setProvider(fakeProvider(fakeKernel()));
     assert.notEqual(session.storeFor(), null);
@@ -324,19 +324,19 @@ describe("watches session", () => {
     provider.listeners.removed[0](kernel);
     await settle();
     assert.equal(session.kernel, null);
-    assert.ok(kernel.idleCallbacks.length === 0);
+    assert.equal(kernel.idleCallbacks.length, 0);
   });
-  it("releases old models and idle hooks when its kernel provider detaches", async () => {
+  it("releases old models and idle hooks when its kernel provider detaches", () => {
     const kernel = fakeKernel();
     session.setProvider(fakeProvider(kernel));
     const store = session.storeFor();
     const watch = store.createWatch();
     session.setProvider(null);
-    assert.ok(session.stores.size === 0);
+    assert.equal(session.stores.size, 0);
     assert.equal(watch.destroyed, true);
-    assert.ok(kernel.idleCallbacks.length === 0);
+    assert.equal(kernel.idleCallbacks.length, 0);
   });
-  it("preserves expressions and owned history across renderer removal and replacement", async () => {
+  it("preserves expressions and owned history across renderer removal and replacement", () => {
     const kernel = fakeKernel();
     session.setProvider(fakeProvider(kernel));
     const original = session.storeFor();

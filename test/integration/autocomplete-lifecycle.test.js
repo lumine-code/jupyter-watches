@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { Emitter, Disposable } = require("lumine");
 const { AutocompleteWatchEditor } = require("../../lib/autocomplete");
 
@@ -25,12 +24,7 @@ describe("watches expression autocomplete service lifecycle", () => {
       )(new Disposable()),
     );
     consumer.consume(service);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        service.mock.calls,
-        [editor, ["default", "workspace-center"]],
-      ),
-    );
+    globalThis.assertCalledWith(service, editor, ["default", "workspace-center"]);
   });
 
   it("moves existing editors to a replacement and ignores the old detach", (t) => {
@@ -47,6 +41,6 @@ describe("watches expression autocomplete service lifecycle", () => {
     assert.equal(newWatch.dispose.mock.callCount(), 0);
     emitter.emit("destroy");
     assert.equal(newWatch.dispose.mock.callCount(), 1);
-    assert.ok(consumer.editors.size === 0);
+    assert.equal(consumer.editors.size, 0);
   });
 });

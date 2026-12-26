@@ -74,7 +74,7 @@ describe("watch expression input budget", () => {
       watches.addWatchFromEditor(editor);
       assert.equal(read.mock.callCount(), 0);
       assert.equal(watches.watches[0].codeSource.length, 1024 * 1024 * 1024);
-      assert.ok(owner.requests.length === 0);
+      assert.equal(owner.requests.length, 0);
       read.mock.restore();
     } finally {
       editor.destroy();

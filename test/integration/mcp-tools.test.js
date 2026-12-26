@@ -68,7 +68,7 @@ describe("cached watch MCP tools", () => {
       execution_state: "idle",
     });
   }
-  it("requires explicit IDs and does not create stores, evaluate expressions or add idle listeners", async () => {
+  it("requires explicit IDs and does not create stores, evaluate expressions or add idle listeners", () => {
     assert.throws(
       () => tools.ListJupyterWatches.execute({}),
       (error) => error instanceof Error && /kernelId/.test(error.message),
@@ -85,7 +85,7 @@ describe("cached watch MCP tools", () => {
       }).status,
       "kernel-not-found",
     );
-    assert.ok(session.stores.size === 0);
+    assert.equal(session.stores.size, 0);
     assert.equal(kernels[1].request.mock.callCount(), 0);
     assert.equal(kernels[1].onDidBecomeIdle.mock.callCount(), 0);
     assert.equal(tools.GetJupyterWatch.annotations.readOnlyHint, true);
@@ -339,7 +339,7 @@ describe("watch MCP service registration", () => {
       }).status,
       "cache-unavailable",
     );
-    assert.ok(main.getSession().stores.size === 0);
+    assert.equal(main.getSession().stores.size, 0);
     assert.equal(source.request.mock.callCount(), 0);
     assert.equal(source.onDidBecomeIdle.mock.callCount(), 0);
     kernelService.dispose();
@@ -351,7 +351,7 @@ describe("watch MCP service registration", () => {
       "provider-unavailable",
     );
     await lumine.packages.deactivatePackage(pkg.name);
-    assert.ok(registered.size === 0);
+    assert.equal(registered.size, 0);
     assert.equal(
       tool.execute({
         kernelId: source.id,
