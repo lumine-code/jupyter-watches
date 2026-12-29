@@ -90,6 +90,137 @@ describe("jupyter-watches surviving service connections", () => {
     assert.ok(pane?.element.textContent.includes("docs"));
     return pane;
   }
+
+  it("keeps unchanged rich output mounted while editing or adding a watch", async (t) => {
+    provide("jupyter.kernel", provider());
+    provide("jupyter.context", context());
+    const service = output("latest:");
+    const render = t.mock.method(service, "renderDisplay");
+    provide("jupyter.output", service);
+    await run();
+    const store = pane.session.storeFor();
+    const [watch] = store.watches;
+    const [input] = store.editors.keys();
+    const node = pane.element.querySelector(".multiline-container pre");
+    render.mock.resetCalls();
+    input.element.dispatchEvent(new FocusEvent("blur"));
+    assert.equal(kernel.requests.length, 1);
+    for (const character of ".shape") {
+      input.insertText(character);
+      await flush();
+    }
+    assert.equal(watch.getCode(), input.getText());
+    const pause = pane.element.querySelector(".watch-pause-btn");
+    input.element.dispatchEvent(new FocusEvent("blur", { relatedTarget: pause }));
+    assert.equal(kernel.requests.length, 1);
+    store.createWatch();
+    await flush();
+    assert.equal(pane.element.querySelectorAll(".watch-view").length, 2);
+    assert.equal(pane.element.querySelector(".multiline-container pre"), node);
+    assert.equal(render.mock.callCount(), 0);
+    input.element.dispatchEvent(new FocusEvent("blur", { relatedTarget: editor.element }));
+    assert.equal(kernel.requests.at(-1).code, input.getText());
+    assert.equal(kernel.requests.length, 2);
+  });
+
+  it("refreshes a visible result without clearing it while its query is pending", async () => {
+    provide("jupyter.kernel", provider());
+    provide("jupyter.context", context());
+    provide("jupyter.output", output(""));
+    await run();
+    const [watch] = pane.session.storeFor().watches;
+    const result = () => pane.element.querySelector(".multiline-container");
+    const previous = result().firstChild;
+    watch.run();
+    await flush();
+    assert.equal(result().textContent, "docs");
+    assert.equal(result().firstChild, previous);
+    kernel.requests.at(-1).receive({ output_type: "stream", name: "stdout", text: "new" });
+    kernel.requests.at(-1).finish();
+    await flush();
+    assert.equal(result().textContent, "new");
+    assert.equal(watch.outputStore.length, 2);
+    watch.run();
+    kernel.requests.at(-1).finish();
+    await flush();
+    assert.equal(result().textContent, "");
+    assert.equal(watch.outputStore.length, 3);
+  });
+
+  it("updates hidden watch models without rendering output or attaching to other kernels", async (t) => {
+    provide("jupyter.kernel", provider());
+    provide("jupyter.context", context());
+    const service = output("");
+    const render = t.mock.method(service, "renderDisplay");
+    provide("jupyter.output", service);
+    await run();
+    const [watch] = pane.session.storeFor().watches;
+    const hidden = makeKernel("hidden");
+    const subscribe = t.mock.method(hidden, "onDidBecomeIdle");
+    lumine.workspace.hide(pane);
+    render.mock.resetCalls();
+    pane.session.setKernel(hidden);
+    await flush();
+    watch.run();
+    kernel.requests
+      .at(-1)
+      .receive({ output_type: "stream", name: "stdout", text: "hidden output" });
+    kernel.requests.at(-1).finish();
+    pane.session.setKernel(kernel);
+    await flush();
+    assert.equal(subscribe.mock.callCount(), 0);
+    assert.equal(render.mock.callCount(), 0);
+    assert.equal(watch.outputStore.selectedOutputs[0].text, "hidden output");
+    lumine.workspace.showDockItem(pane);
+    assert.equal(pane.element.querySelector(".multiline-container").textContent, "hidden output");
+    assert.equal(render.mock.callCount(), 1);
+  });
+
+  it("contains wheel reversals in an overflowing result and releases an axis once it fits", async () => {
+    lumine.config.set("core.smoothScrolling", false);
+    provide("jupyter.kernel", provider());
+    provide("jupyter.context", context());
+    provide("jupyter.output", output(""));
+    await run();
+    const [watch] = pane.session.storeFor().watches;
+    const outer = pane.element.querySelector(".watch-sidebar");
+    const inner = pane.element.querySelector(".multiline-container");
+    outer.style.height = "120px";
+    inner.style.maxHeight = "80px";
+    watch.outputStore.appendOutput({
+      output_type: "stream",
+      name: "stdout",
+      text: "\nline".repeat(80),
+    });
+    await globalThis.waitForFrames(
+      () => getComputedStyle(inner).overscrollBehaviorY === "contain",
+      {
+        description: "wheel containment on the capped watch result",
+      },
+    );
+    const wheel = async (deltaY) => {
+      inner.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY }));
+      await flush();
+    };
+    outer.scrollTop = 0;
+    inner.scrollTop = inner.scrollHeight;
+    const end = inner.scrollTop;
+    assert.ok(end > 0);
+    await wheel(40);
+    assert.equal(outer.scrollTop, 0);
+    await wheel(-40);
+    assert.ok(inner.scrollTop < end);
+    assert.equal(outer.scrollTop, 0);
+    inner.style.maxHeight = "none";
+    await globalThis.waitForFrames(
+      () =>
+        inner.clientHeight === inner.scrollHeight &&
+        getComputedStyle(inner).overscrollBehaviorY === "auto",
+      { description: "handoff after the entire result fits" },
+    );
+    await wheel(40);
+    assert.ok(outer.scrollTop > 0);
+  });
   it("retains the shared kernel provider after its newest connection retires", async () => {
     const service = provider();
     provide("jupyter.kernel", service);

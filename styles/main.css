@@ -20,12 +20,28 @@
   }
 
   .multiline-container {
-    display: flex;
     border: solid 1px var(--base-border-color);
     width: 100%;
     overflow: auto;
     padding: var(--ui-spacing);
     max-height: 450px;
+
+    &[data-lumine-scrollable~="y"] {
+      overscroll-behavior-y: contain;
+    }
+
+    &[data-lumine-scrollable~="x"] {
+      overscroll-behavior-x: contain;
+    }
+
+    /* A run's outputs share a scrollport in execution order. The default
+       overflow on pre otherwise creates another scrollable child. */
+    > pre,
+    pre.output-stream,
+    pre.output-text,
+    pre.output-json {
+      overflow: visible;
+    }
 
     &[data-wrap-output="true"] {
       code,

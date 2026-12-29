@@ -6,8 +6,9 @@ const { autocompleteConsumer } = require("./autocomplete");
 
 /** One watch: its expression editor, its controls, and its value history. */
 class Watch {
-  constructor({ store, getOutputService, onRemove, registerEditor }) {
+  constructor({ store, getOutputService, onRemove, registerEditor, isVisible = () => true }) {
     this.store = store;
+    this.isVisible = isVisible;
     this.getOutputService = getOutputService;
     this.onRemove = onRemove;
     etch.initialize(this);
@@ -27,30 +28,47 @@ class Watch {
       label: "Watch expression",
     });
     autocompleteConsumer.watchPanelEditor(this.editor);
+    this.source = store.codeSource;
     const sync = () => {
-      this._settingText = true;
-      try {
-        this.budget.sync(store.codeSource);
-      } finally {
-        this._settingText = false;
+      if (this.source !== store.codeSource) {
+        this._settingText = true;
+        try {
+          this.source = store.codeSource;
+          this.budget.sync(this.source);
+        } finally {
+          this._settingText = false;
+        }
       }
       if (store.focusRequested) {
         store.focusRequested = false;
         this.editor.element.focus();
       }
-      etch.update(this);
+      // Editing the expression leaves both the rendered value and its
+      // history alone. A running rich widget must not be remounted per key.
+      if (
+        this.watching !== store.isWatching ||
+        this.invalid !== Boolean(store.codeError) ||
+        this.generation !== store.kernel.generation
+      )
+        this.refresh();
     };
-    this.blur = () => {
-      if (store.isWatching) store.run();
+    this.blur = (event) => {
+      if (
+        store.isWatching &&
+        !this.element.contains(event?.relatedTarget) &&
+        store.code !== store.lastEvaluatedCode
+      )
+        store.run();
     };
     this.editor.element.addEventListener("blur", this.blur);
     this.disposables = new CompositeDisposable(
       store.onDidUpdate(sync),
-      store.outputStore.onDidUpdate(() => etch.update(this)),
+      store.outputStore.onDidUpdate(() => this.refresh()),
       this.editor.getBuffer().onDidChangeText(() => {
         if (this._settingText) return;
         this.budget.validate();
-        store.setCode(this.editor.getBuffer().getTextSnapshot());
+        this.source = this.editor.getBuffer().getTextSnapshot();
+        store.setCode(this.source);
       }),
       lumine.commands.add(this.editor.element, { "core:confirm": () => this.handleRun() }),
       lumine.commands.add(this.refs.history, {
@@ -88,8 +106,13 @@ class Watch {
 
   render() {
     const history = this.store.outputStore;
-    const outputs = history.history[history.index] || [];
+    const outputs = history.selectedOutputs;
     const outputService = this.getOutputService?.();
+    this.outputService = outputService;
+    this.watching = this.store.isWatching;
+    this.invalid = Boolean(this.store.codeError);
+    this.generation = this.store.kernel.generation;
+    this.dirty = false;
 
     return (
       <div className="watch-view">
@@ -127,7 +150,7 @@ class Watch {
         </div>
         <div className="watch-editor-container" ref="editorContainer" />
         <div className="history output-area" ref="history">
-          {history.history.length > 0 ? (
+          {history.length > 0 ? (
             <div className="slider">
               <div className="current-output">
                 <button
@@ -138,7 +161,7 @@ class Watch {
                   attributes={{ "aria-label": "Previous run" }}
                 />
                 <span>
-                  {String(history.index + 1)}/{String(history.history.length)}
+                  {String(history.index + 1)}/{String(history.length)}
                 </span>
                 <button
                   type="button"
@@ -152,7 +175,7 @@ class Watch {
                 className="input-range"
                 type="range"
                 min="0"
-                max={String(history.history.length - 1)}
+                max={String(history.length - 1)}
                 value={String(history.index)}
                 onChange={(event) => history.setIndex(Number(event.target.value))}
               />
@@ -165,6 +188,8 @@ class Watch {
               fontSize: `${lumine.config.get("jupyter-repl.outputAreaFontSize") || lumine.config.get("editor.fontSize")}px`,
             }}
             attributes={{
+              "data-scrollbar": "auto",
+              "data-scroll-wheel": "",
               "data-wrap-output": String(lumine.config.get("jupyter-repl.wrapOutput") ?? true),
             }}
           >
@@ -192,10 +217,15 @@ class Watch {
     );
   }
 
+  refresh() {
+    this.dirty = true;
+    if (this.isVisible()) return etch.update(this);
+  }
+
   update({ getOutputService, onRemove }) {
     this.getOutputService = getOutputService;
     this.onRemove = onRemove;
-    return etch.update(this);
+    if (this.dirty || this.outputService !== this.getOutputService?.()) return etch.update(this);
   }
 
   destroy() {

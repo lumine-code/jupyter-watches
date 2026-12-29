@@ -17,7 +17,10 @@ function renderEmptyMessage(lines) {
 class Watches {
   constructor({ session }) {
     this.session = session;
+    this.visible = true;
     this.watchesSubscription = null;
+    this.previousKernel = session.kernel;
+    this.bindWatches();
 
     etch.initialize(this);
 
@@ -25,32 +28,45 @@ class Watches {
       this.session.onDidChangeCurrentKernel(() => this.watchCurrentKernel()),
       this.session.onDidChangeOutput(() => etch.update(this)),
     );
-
-    this.watchCurrentKernel();
   }
 
-  get watchesStore() {
-    return this.session.storeFor();
+  isVisible = () => this.visible;
+
+  setVisible(visible) {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    if (visible) {
+      this.bindWatches();
+      etch.updateSync(this);
+    }
   }
 
-  // Watches belong to a kernel, so the subscription moves with the session's.
-  watchCurrentKernel() {
+  bindWatches() {
+    const store = this.session.storeFor();
+    if (this.watchesStore === store) return;
     this.watchesSubscription?.dispose();
+    this.watchesStore = store;
+    this.watchesSubscription = store?.onDidUpdate(() => etch.update(this));
+  }
+
+  // Keep evaluating existing watches while hidden. Do not mount new editors
+  // or register idle listeners for every kernel visited in the meantime.
+  watchCurrentKernel() {
     const kernel = this.session.kernel;
-    if (
+    const hide =
       this.previousKernel &&
       !kernel &&
       this.session.provider &&
-      !lumine.config.get("jupyter-watches.keepOpen")
-    ) {
-      lumine.workspace.hide(WATCHES_URI);
-    }
+      !lumine.config.get("jupyter-watches.keepOpen");
     this.previousKernel = kernel;
-    const watchesStore = this.watchesStore;
-    this.watchesSubscription = watchesStore
-      ? watchesStore.onDidUpdate(() => etch.update(this))
-      : null;
-    etch.update(this);
+    if (this.visible) {
+      this.bindWatches();
+      etch.update(this);
+    }
+    if (hide) {
+      const item = lumine.workspace.getPaneItemForURI(WATCHES_URI);
+      if (item?.component === this) lumine.workspace.hide(item);
+    }
   }
 
   handleRemoveWatch = (watch) => {
@@ -62,7 +78,7 @@ class Watches {
   render() {
     const watchesStore = this.watchesStore;
 
-    if (!watchesStore) {
+    if (!watchesStore || watchesStore.destroyed) {
       return (
         <div
           className="sidebar watch-sidebar panel-empty-state"
@@ -91,6 +107,7 @@ class Watches {
           <Watch
             key={watch.id}
             store={watch}
+            isVisible={this.isVisible}
             getOutputService={this.getOutputService}
             registerEditor={(editor) => watchesStore.registerEditor(watch, editor)}
             onRemove={this.handleRemoveWatch}
